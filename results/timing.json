@@ -1,0 +1,105 @@
+{
+  "cpu_name": "AMD Ryzen 5 7430U with Radeon Graphics",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python_version": "3.11.9",
+  "onnxruntime_version": "1.32.0",
+  "num_threads": 1,
+  "execution_mode": "ORT_SEQUENTIAL",
+  "graph_optimization_level": "ORT_ENABLE_ALL",
+  "seed": 42,
+  "caveat": "CPU single-thread ONNX Runtime latency is a stand-in for real LHC Level-1 trigger FPGA hardware (e.g. hls4ml/da4ml); single-jet timing is dominated by Python/ORT dispatch overhead for a ~4,400-parameter MLP.",
+  "models": {
+    "mlp_64_32_32_fp32": {
+      "onnx_file": "models/mlp_64_32_32_seed42_fp32.onnx",
+      "disk_size_kb": 18.2265625,
+      "single_jet": {
+        "n_runs": 10000,
+        "warmup": 500,
+        "median_us": 21.3,
+        "p95_us": 50.3,
+        "p99_us": 69.40200000000004,
+        "mean_us": 30.13164
+      },
+      "batch_1024": {
+        "batch_size": 1024,
+        "n_runs": 1000,
+        "warmup": 50,
+        "median_ms": 0.33085,
+        "p95_ms": 0.47083499999999995,
+        "p99_ms": 0.5387209999999999,
+        "mean_ms": 0.35014369999999995,
+        "per_jet_median_us": 0.32309570312499997,
+        "throughput_jets_per_s": 3095058.183466828
+      }
+    },
+    "mlp_64_32_32_int8": {
+      "onnx_file": "models/mlp_64_32_32_seed42_int8.onnx",
+      "disk_size_kb": 7.8583984375,
+      "single_jet": {
+        "n_runs": 10000,
+        "warmup": 500,
+        "median_us": 27.1,
+        "p95_us": 61.3,
+        "p99_us": 78.0,
+        "mean_us": 36.44717
+      },
+      "batch_1024": {
+        "batch_size": 1024,
+        "n_runs": 1000,
+        "warmup": 50,
+        "median_ms": 0.2462,
+        "p95_ms": 0.46991499999999997,
+        "p99_ms": 0.5058050000000001,
+        "mean_ms": 0.3063574,
+        "per_jet_median_us": 0.2404296875,
+        "throughput_jets_per_s": 4159220.146222583
+      }
+    },
+    "mlp_32_16_16_fp32": {
+      "onnx_file": "models/mlp_32_16_16_seed42_fp32.onnx",
+      "disk_size_kb": 6.6591796875,
+      "single_jet": {
+        "n_runs": 10000,
+        "warmup": 500,
+        "median_us": 19.5,
+        "p95_us": 37.30499999999992,
+        "p99_us": 45.8,
+        "mean_us": 22.12206
+      },
+      "batch_1024": {
+        "batch_size": 1024,
+        "n_runs": 1000,
+        "warmup": 50,
+        "median_ms": 0.1276,
+        "p95_ms": 0.20100500000000002,
+        "p99_ms": 0.238119,
+        "mean_ms": 0.13873480000000002,
+        "per_jet_median_us": 0.124609375,
+        "throughput_jets_per_s": 8025078.369905957
+      }
+    },
+    "mlp_16_8_8_fp32": {
+      "onnx_file": "models/mlp_16_8_8_seed42_fp32.onnx",
+      "disk_size_kb": 3.1259765625,
+      "single_jet": {
+        "n_runs": 10000,
+        "warmup": 500,
+        "median_us": 18.8,
+        "p95_us": 30.9,
+        "p99_us": 43.20100000000002,
+        "mean_us": 20.36597
+      },
+      "batch_1024": {
+        "batch_size": 1024,
+        "n_runs": 1000,
+        "warmup": 50,
+        "median_ms": 0.07894999999999999,
+        "p95_ms": 0.12261,
+        "p99_ms": 0.143402,
+        "mean_ms": 0.083782,
+        "per_jet_median_us": 0.07709960937499999,
+        "throughput_jets_per_s": 12970234.325522484
+      }
+    }
+  }
+}

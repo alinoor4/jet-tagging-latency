@@ -1,0 +1,28 @@
+[project]
+name = "jet-tagging-latency"
+version = "0.1.0"
+description = "How small can a particle-jet classifier get before it loses accuracy or becomes overconfident?"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "pyarrow>=14.0",
+    "scikit-learn>=1.4",
+    "scipy>=1.11",
+    "torch>=2.2",
+    "onnx>=1.15",
+    "onnxruntime>=1.17",
+    "matplotlib>=3.8",
+    "joblib>=1.3",
+    "pytest>=8.0",
+]
+
+[project.optional-dependencies]
+pquant = ["pquant-ml[torch]"]
+brevitas = ["brevitas>=0.10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
