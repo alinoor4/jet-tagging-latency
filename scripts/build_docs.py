@@ -10,6 +10,7 @@ import base64
 import html
 import json
 import shutil
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,11 @@ def load_json(name: str) -> dict[str, Any]:
 def img_data_uri(path: Path) -> str:
     b64 = base64.b64encode(path.read_bytes()).decode("ascii")
     return f"data:image/png;base64,{b64}"
+
+
+def png_dims(fname: str) -> str:
+    w, h = struct.unpack(">II", (RESULTS / fname).read_bytes()[16:24])
+    return f'width="{w}" height="{h}"'
 
 
 def fmt_ratio(r: dict[str, Any], ref_kb: float) -> str:
@@ -284,7 +290,7 @@ def build_pages_html(
     --surface: #ffffff;
     --navy: #0f2942;
     --navy-2: #163b5d;
-    --teal: #0d9488;
+    --teal: #0f766e;
     --teal-soft: #e6f7f5;
     --amber: #b45309;
     --amber-soft: #fef3c7;
@@ -296,7 +302,8 @@ def build_pages_html(
     --shadow: 0 4px 20px rgba(15, 41, 66, 0.06);
   }}
   * {{ box-sizing: border-box; }}
-  html {{ scroll-behavior: smooth; }}
+  html {{ scroll-behavior: smooth; scroll-padding-top: 40px; }}
+  button {{ font-family: inherit; }}
   body {{
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -307,7 +314,7 @@ def build_pages_html(
   .hero {{
     background: linear-gradient(135deg, #0b1f33 0%, #103252 60%, #0f4c5c 100%);
     color: #fff;
-    padding: 56px 24px 44px;
+    padding: 56px 0 44px;
   }}
   .container {{ max-width: 1180px; margin: 0 auto; padding: 0 20px; }}
   .eyebrow {{
@@ -356,7 +363,7 @@ def build_pages_html(
   }}
   .kpi-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+    grid-template-columns: repeat(4, 1fr);
     gap: 14px;
   }}
   .kpi {{
@@ -365,8 +372,13 @@ def build_pages_html(
     border-radius: 14px;
     padding: 16px 18px;
   }}
-  .kpi .val {{ font-size: 1.72rem; font-weight: 750; letter-spacing: -0.02em; }}
+  .kpi .val {{ font-size: 1.45rem; font-weight: 750; letter-spacing: -0.02em; }}
   .kpi .lbl {{ font-size: 0.85rem; color: #c7d9ea; margin-top: 2px; }}
+  @media (max-width: 1120px) {{ .kpi-grid {{ grid-template-columns: repeat(2, 1fr); }} }}
+  @media (max-width: 600px) {{
+    .kpi-grid {{ grid-template-columns: 1fr; }}
+    .eyebrow {{ background: none; border: 0; padding: 0; }}
+  }}
 
   nav.sticky {{
     position: sticky;
@@ -380,8 +392,7 @@ def build_pages_html(
     display: flex;
     gap: 6px;
     overflow-x: auto;
-    padding-top: 10px;
-    padding-bottom: 10px;
+    padding: 10px 8px;
     scrollbar-width: none;
   }}
   nav.sticky a {{
@@ -482,14 +493,24 @@ def build_pages_html(
     color: var(--navy);
     font-weight: 700;
     font-size: 0.8rem;
-    letter-spacing: 0.03em;
+    white-space: normal;
+    vertical-align: bottom;
   }}
-  th.sortable {{ cursor: pointer; user-select: none; }}
+  th.sortable {{ cursor: pointer; }}
+  th.sortable button {{ font: inherit; color: inherit; text-align: inherit; background: none; border: 0; padding: 0; cursor: pointer; }}
+  th.sortable button::after {{ content: "\\00a0↕"; }}
+  th[aria-sort="ascending"] button::after {{ content: "\\00a0↑"; }}
+  th[aria-sort="descending"] button::after {{ content: "\\00a0↓"; }}
   th.sortable:hover {{ background: #e2e8f0; }}
   td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
   tr:last-child td {{ border-bottom: none; }}
   tr.winner-row {{ background: #ecfdf5; font-weight: 600; }}
   tr.ref-row {{ background: #eff6ff; }}
+  @media (max-width: 1200px) {{
+    tr {{ background: var(--surface); }}
+    th:first-child, td:first-child {{ position: sticky; left: 0; box-shadow: 1px 0 0 var(--border); }}
+    td:first-child {{ background: inherit; }}
+  }}
   .range {{ color: var(--muted); font-size: 0.78rem; font-weight: 400; }}
   .badge-star {{ color: #b45309; font-weight: 700; }}
   .warn-cell {{ background: #fef2f2; color: var(--red); font-weight: 600; }}
@@ -510,6 +531,7 @@ def build_pages_html(
     padding: 16px;
     box-shadow: var(--shadow);
   }}
+  figure.chart-card a {{ display: block; }}
   figure.chart-card img {{
     width: 100%;
     height: auto;
@@ -605,10 +627,11 @@ def build_pages_html(
   .feats {{ line-height: 2; margin-top: 10px; }}
   .cite-list {{ margin: 0; padding-left: 20px; }}
   .cite-list li {{ margin-bottom: 8px; font-size: 0.93rem; }}
+  .cite-list a {{ color: var(--teal); }}
   footer {{
     background: #0f2942;
     color: #c5d6e6;
-    padding: 28px 20px;
+    padding: 28px 0;
     font-size: 0.88rem;
   }}
   footer a {{ color: #7dd3fc; }}
@@ -723,12 +746,12 @@ def build_pages_html(
             <th>Model</th>
             <th>Family</th>
             <th class="num">Params / Nodes</th>
-            <th class="num sortable" data-col="sizeKb">Eff. Size (KiB) ↕</th>
+            <th class="num sortable" data-col="sizeKb"><button>Eff. Size (KiB)</button></th>
             <th class="num">vs. Ref</th>
-            <th class="num sortable" data-col="accMean">Accuracy (%) [min–max] ↕</th>
-            <th class="num sortable" data-col="deltaRef">Δ Ref (pp) ↕</th>
-            <th class="num sortable" data-col="eceMean">15-bin ECE (%) ↕</th>
-            <th class="num sortable" data-col="gapMean">Signed Gap (pp) ↕</th>
+            <th class="num sortable" data-col="accMean"><button>Accuracy (%) [min–&NoBreak;max]</button></th>
+            <th class="num sortable" data-col="deltaRef"><button>Δ Ref (pp)</button></th>
+            <th class="num sortable" data-col="eceMean"><button>15-bin ECE (%)</button></th>
+            <th class="num sortable" data-col="gapMean"><button>Signed Gap (pp)</button></th>
           </tr>
         </thead>
         <tbody id="modelTbody"></tbody>
@@ -743,15 +766,15 @@ def build_pages_html(
     <h2>Visual Results</h2>
     <p class="sub">Click any figure to inspect it full-screen. Error bars across all plots show exact 5-seed min–max ranges.</p>
     <figure class="chart-card">
-      <img src="assets/chart1_accuracy_vs_size.png" alt="Chart 1: Jet-tagging accuracy vs model size with 5-seed ranges" loading="lazy" />
+      <a href="assets/chart1_accuracy_vs_size.png"><img src="assets/chart1_accuracy_vs_size.png" alt="Chart 1: Jet-tagging accuracy vs model size with 5-seed ranges" {png_dims("chart1_accuracy_vs_size.png")} loading="lazy" /></a>
       <figcaption><strong>Figure 1.</strong> Test accuracy vs. effective model payload size (log scale). Panel A zooms into the neural-network compression frontier with the −1.0 pp tolerance band below <code>64-32-32 FP32</code>; Panel B displays the full range including <code>LogReg</code> (0.33 KiB, 68.80%) and <code>HistGBDT</code> (3.1 MiB, 76.39%).</figcaption>
     </figure>
     <figure class="chart-card">
-      <img src="assets/chart2_loss_by_jet_type.png" alt="Chart 2: Per-jet-type accuracy loss and background rejection at 50% signal efficiency" loading="lazy" />
+      <a href="assets/chart2_loss_by_jet_type.png"><img src="assets/chart2_loss_by_jet_type.png" alt="Chart 2: Per-jet-type accuracy loss and background rejection at 50% signal efficiency" {png_dims("chart2_loss_by_jet_type.png")} loading="lazy" /></a>
       <figcaption><strong>Figure 2.</strong> Per-jet-type degradation. Panel A shows recall change (pp vs. <code>64-32-32 FP32</code>) across all 12 compressed NNs — note the hidden <code>ONNX INT8 PTQ</code> boundary shift (+1.77 pp into <code>g</code>, −2.19 pp on <code>q</code>). Panel B shows one-vs-rest background rejection (1 / FPR at 50% signal efficiency).</figcaption>
     </figure>
     <figure class="chart-card">
-      <img src="assets/chart3_calibration_overconfidence.png" alt="Chart 3: Overall 15-bin ECE, signed overconfidence gap, and classwise ECE heatmap" loading="lazy" />
+      <a href="assets/chart3_calibration_overconfidence.png"><img src="assets/chart3_calibration_overconfidence.png" alt="Chart 3: Overall 15-bin ECE, signed overconfidence gap, and classwise ECE heatmap" {png_dims("chart3_calibration_overconfidence.png")} loading="lazy" /></a>
       <figcaption><strong>Figure 3.</strong> Calibration stability. Panels A &amp; B show 15-bin top-label ECE and signed overconfidence (mean confidence − accuracy) across model sizes; Panel C shows one-vs-rest classwise 15-bin ECE by jet type (<code>LogReg</code> noted off-scale so neural-network variation pops clearly).</figcaption>
     </figure>
   </section>
@@ -762,7 +785,7 @@ def build_pages_html(
     <div class="jet-tabs" id="jetTabs"></div>
     <div class="jet-detail" id="jetDetail"></div>
 
-    <h3>Background Rejection (1 / FPR at 50% Signal Efficiency, 5-seed mean [min–max])</h3>
+    <h3>Background Rejection (1 / FPR at 50% Signal Efficiency, 5-seed mean [min–&NoBreak;max])</h3>
     <div class="table-wrap">
       <table>
         <thead>
@@ -926,6 +949,9 @@ function renderTable() {{
       <td class="num">${{fmtSigned(m.gapMean)}}${{gapRange}}</td>
     </tr>`;
   }}).join("");
+  document.querySelectorAll("th.sortable").forEach(th => {{
+    th.ariaSort = th.dataset.col !== state.sortCol ? null : state.sortAsc ? "ascending" : "descending";
+  }});
 }}
 
 document.querySelectorAll("#familyPills .pill").forEach(btn => {{
@@ -978,9 +1004,12 @@ document.querySelectorAll(".jet-tab").forEach(b => b.addEventListener("click", (
 
 const lb = document.getElementById("lightbox");
 const lbImg = document.getElementById("lightboxImg");
-document.querySelectorAll("figure.chart-card img").forEach(img => {{
-  img.addEventListener("click", () => {{
-    lbImg.src = img.src;
+document.querySelectorAll("figure.chart-card a").forEach(a => {{
+  a.addEventListener("click", e => {{
+    // small screens open the PNG itself, where pinch-zoom works
+    if (innerWidth <= 780 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    lbImg.src = a.href;
     lb.classList.add("open");
     lb.setAttribute("aria-hidden", "false");
   }});
