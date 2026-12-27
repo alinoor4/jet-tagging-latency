@@ -17,9 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
 DOCS = ROOT / "docs"
 ASSETS = DOCS / "assets"
-SCRATCH_GUIDE = Path(
-    r"C:\Users\sheik\.gemini\antigravity\brain\ba13a6fc-5834-4406-beb5-babf3da64c1f\scratch\guide.html"
-)
+SCRATCH_GUIDE = ROOT / "build" / "guide.html"
 PDF_FILENAME = "jet-tagging-latency-guide.pdf"
 REPO_URL = "https://github.com/alinoor4/jet-tagging-latency"
 
@@ -484,7 +482,6 @@ def build_pages_html(
     color: var(--navy);
     font-weight: 700;
     font-size: 0.8rem;
-    text-transform: uppercase;
     letter-spacing: 0.03em;
   }}
   th.sortable {{ cursor: pointer; user-select: none; }}
@@ -1290,7 +1287,6 @@ def build_pdf_html(
     font-size: 8.6pt;
     break-inside: avoid;
   }}
-  .box-teal {{ background: #e6f7f5; border-left: 3.5px solid #0d9488; }}
   .box-amber {{ background: #fef3c7; border-left: 3.5px solid #b45309; }}
   .box-navy {{ background: #eff6ff; border-left: 3.5px solid #1d4ed8; }}
   .grid-2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 7px 0; }}
@@ -1334,9 +1330,6 @@ def build_pdf_html(
   figure img {{ width: 100%; height: auto; display: block; }}
   figcaption {{ font-size: 7.9pt; color: #475569; margin-top: 5px; line-height: 1.35; }}
 
-  .qa {{ border: 1px solid #dbe4ee; border-radius: 7px; padding: 8px 11px; margin-bottom: 7px; background: #fbfdff; break-inside: avoid; }}
-  .qa .q {{ font-weight: 700; color: #0f2942; font-size: 8.8pt; margin-bottom: 3px; }}
-  .qa .a {{ font-size: 8.3pt; color: #334155; margin: 0; }}
   .math {{
     font-family: "Cambria Math", Georgia, serif;
     font-size: 9pt;
@@ -1376,7 +1369,7 @@ def build_pdf_html(
         <div>3. Dataset &amp; Preprocessing (<code>src/data.py</code>)</div>
         <div>8. Single-Thread CPU Timing &amp; Caveats</div>
         <div>4. Models &amp; Training (<code>src/models.py</code>, <code>train.py</code>)</div>
-        <div>9. Literature Check &amp; Interview Defense Q&amp;A</div>
+        <div>9. Related Work &amp; Novelty Verification</div>
         <div>5. Compression Pipeline (<code>src/compress.py</code>)</div>
         <div>10. Reproducibility &amp; Quick Commands</div>
       </div>
@@ -1394,10 +1387,6 @@ def build_pdf_html(
 <p>
   <strong>jet-tagging-latency</strong> investigates the trade-off between <strong>model size</strong>, <strong>per-class physics performance</strong>, and <strong>probability calibration</strong> for a five-class LHC jet classifier. Rather than stopping at aggregate accuracy — a common benchmark exercise on OpenML 42468 — this project measures <em>which jet types break first</em> (by recall and background rejection at 50% signal efficiency), <em>whether small or compressed models become overconfident</em> (15-bin ECE and signed confidence gap), and <em>how much stability varies across 5 random seeds</em>.
 </p>
-
-<div class="box box-teal">
-  <strong>Headline CV Summary:</strong> Shrank a five-class particle-jet classifier <strong>33.4×</strong> (<code>17.14 KiB → 0.51 KiB</code>) for a <strong>0.96-point</strong> accuracy loss (<code>76.94% → 75.97%</code>, 5-seed mean) on 830,000 simulated LHC jets using CERN's PQuantML; found that <strong>gluon (g) and W-boson (w)</strong> jets lost the most recall (up to −3.35 pp / −3.11 pp), while <strong>top (t) and Z-boson (z)</strong> jets lost the most background rejection at 50% signal efficiency (up to −42.2% / −59.3%).
-</div>
 
 <div class="svg-wrap">
   <svg viewBox="0 0 760 112" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
@@ -1771,8 +1760,8 @@ def build_pdf_html(
   At batch = 1, a 4,389-parameter MLP takes only a few hundred nanoseconds of raw arithmetic, so the ~21 µs measurement is dominated by Python-to-C++ runtime dispatch and quantize/dequantize node overhead. At batch = 1,024, arithmetic dominates and fused integer kernels deliver a <strong>1.34× speedup</strong> (0.2462 ms vs. 0.3309 ms, 4.16M jets/s). CPU timing is strictly a stand-in — production LHC Level-1 trigger models deploy on <strong>FPGAs</strong> (via <code>hls4ml</code>/<code>da4ml</code>) at ~36–105 ns latency, where bit-width directly cuts DSPs, LUTs, and flip-flops.
 </div>
 
-<!-- ==================== SECTION 9: LITERATURE & INTERVIEW Q&A ==================== -->
-<h2>9. Related Work, Novelty Verification &amp; Defense Q&amp;A</h2>
+<!-- ==================== SECTION 9: RELATED WORK ==================== -->
+<h2>9. Related Work &amp; Novelty Verification</h2>
 
 <h3>Citations &amp; Scope Comparison</h3>
 <ul>
@@ -1784,16 +1773,6 @@ def build_pdf_html(
 <div class="box box-navy">
   <strong>Novelty Verification vs. PQuantML (<code>arXiv:2603.26595</code>):</strong> Direct inspection of the paper HTML (§6.1–6.2, Table 2) confirms it benchmarks the exact same OpenML 42468 dataset and <code>16-64-32-32-5</code> MLP (reporting 76.9% unpruned, 75.9–76.3% pruned + 8-bit, and Xilinx VU13P DSP/LUT/FF/latency). It contains <strong>zero</strong> occurrences of <code>calibration</code>, <code>ECE</code>, <code>overconfidence</code>, <code>per-class</code>, <code>background rejection</code>, <code>gluon</code>, or <code>quark</code> analysis — confirming our study's complementary contribution.
 </div>
-
-<h3>Interview Defense Q&amp;A (CERN / HZDR / DESY / Aalto)</h3>
-<div class="qa"><div class="q">Q1. Why didn't you evaluate PQuantML's QAT models with ONNX Runtime timing too?</div><p class="a">Standard ONNX Runtime CPU kernels operate on FP32 or INT8 (<code>QInt8</code>/<code>QUInt8</code>), not arbitrary 6-bit or 4-bit fixed-point types. In production HEP triggers, 4–8 bit PQuantML networks compile to FPGA RTL via <code>hls4ml</code>/<code>da4ml</code> rather than running on CPU. Our CPU benchmark therefore measures the exact ONNX FP32 vs. static INT8 pair plus compact FP32 architectures.</p></div>
-<div class="qa"><div class="q">Q2. Why did 16-8-8 FP32 (2.05 KiB) beat Pruned 90% (2.18 KiB) and QAT 4b (2.14 KiB)?</div><p class="a">Unstructured pruning leaves irregular sparse weight masks (and requires storing indices on real hardware, making actual memory overhead even higher than 2.18 KiB!), while 4-bit quantization forces every neuron onto only 16 discrete levels — destroying high-purity tails. A dense <code>16-8-8</code> MLP spends the same byte budget on smooth, full-precision connections with zero index overhead.</p></div>
-<div class="qa"><div class="q">Q3. How do you know 4-bit QAT actually quantized the network instead of silently training in float?</div><p class="a"><code>_verify_pquant_model()</code> hooks every <code>PQActivation</code> output and inspects every <code>PQDense</code> weight tensor in <code>eval()</code> mode after <code>apply_final_compression()</code>. It asserts exact total bit-widths (<code>k+i+f = b</code>) and counts unique values, confirming ≤ 16 levels per channel/activation for 4-bit (10–13 unique weight levels/ch, 15–16 activation levels).</p></div>
-<div class="qa"><div class="q">Q4. Why did you catch and report that <code>d2_b1_mmdt</code> and <code>d2_a1_b1_mmdt</code> have identical mean and std?</div><p class="a">Inspecting <code>dataset_summary.json</code> revealed both columns share mean <code>1.2953</code> and std <code>0.4577</code> in OpenML 42468. We kept all 16 columns so our architecture (<code>16-64-32-32-5</code>) matches Di Guglielmo et al. and PQuantML verbatim — and explicitly flagged the duplicate feature as a data-audit note.</p></div>
-<div class="qa"><div class="q">Q5. Why does overall accuracy hide the ONNX INT8 PTQ failure mode?</div><p class="a">Aggregate accuracy only falls −0.46 pp (76.94% → 76.47%), which looks harmless. Per-class decomposition reveals PTQ shifts decision boundaries +1.77 pp <em>into</em> gluon (<code>g</code>) at the expense of −2.19 pp <em>out of</em> quark (<code>q</code>), spiking gluon classwise ECE 4.8× (0.23% → 1.11%).</p></div>
-<div class="qa"><div class="q">Q6. How do you prevent data leakage in preprocessing, pruning, and quantization?</div><p class="a"><code>StandardScaler</code> is fit strictly on <code>train_idx</code> (70%); early stopping and pruning/QAT checkpoint selection use only <code>val_idx</code> (15%); ONNX static PTQ calibrates exclusively on 2,048 stratified <code>train</code> jets; <code>test_idx</code> (15%, 124,500 jets) is touched once for final reporting.</p></div>
-<div class="qa"><div class="q">Q7. What does "within 1.0 pp of the best" mean under seed uncertainty?</div><p class="a">By 5-seed mean, <code>16-8-8 QAT 8b</code> (0.513 KiB, 33.4× smaller) scores 75.97% (−0.96 pp vs. 76.94%). Because seed 43 lands at 75.77% (slightly below the 75.94% mean cutoff), we also transparently report the strict worst-seed winner: <code>32-16-16 QAT 8b</code> (1.396 KiB, 12.3× smaller, 76.56% [76.53–76.62%]).</p></div>
-<div class="qa"><div class="q">Q8. What would you do next to take this from study to FPGA hardware?</div><p class="a">Compile the Pareto frontier models (<code>16-8-8 QAT 8b</code>, <code>32-16-16 QAT 8b</code>, and <code>64-32-32 QAT 8b/6b</code>) through <code>hls4ml</code>/<code>da4ml</code> targeting a Xilinx VU13P to replace CPU stand-in timings with actual DSP/LUT/FF and nanosecond latency curves — and test post-hoc temperature scaling to repair 4-bit QAT calibration error.</p></div>
 
 <h2>10. Reproducibility Commands</h2>
 <pre>git clone https://github.com/alinoor4/jet-tagging-latency.git
