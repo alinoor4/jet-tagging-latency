@@ -2,7 +2,8 @@
 
 A neural network sorts simulated LHC jets into five types. This project shrinks it and measures what that costs, with 15 models, 5 random seeds and 830,000 jets.
 
-**[See the results](https://alinoor4.github.io/jet-tagging-latency/)** · [Full guide (PDF)](https://alinoor4.github.io/jet-tagging-latency/jet-tagging-latency-guide.pdf)
+- **[Try it in your browser](https://alinoor4.github.io/jet-tagging-latency/):** sort jets against a 525-byte network, shrink it and see what breaks.
+- **[Read the full guide (PDF)](https://alinoor4.github.io/jet-tagging-latency/jet-tagging-latency-guide.pdf):** every result, how it was done, and what it cannot tell.
 
 [![Accuracy against size for 13 neural networks](docs/assets/accuracy-vs-size.svg)](https://alinoor4.github.io/jet-tagging-latency/)
 
@@ -22,4 +23,4 @@ Needs bash and [uv](https://docs.astral.sh/uv/). The script sets up Python 3.11,
 
 The code is in `src/` and the tests are in `tests/`.
 
-Data: [OpenML 42468](https://api.openml.org/d/42468). Quantization-aware training: [PQuantML](https://github.com/cern-nextgen/PQuantML) from CERN. [MIT License](LICENSE).
+Data: [HLS4ML LHC Jet dataset](https://doi.org/10.5281/zenodo.3602260) by M. Pierini, J. Duarte, N. Tran and M. Freytsis (CC BY 4.0), from [OpenML 42468](https://api.openml.org/d/42468). Quantization-aware training: [PQuantML](https://github.com/cern-nextgen/PQuantML) from CERN. [MIT License](LICENSE).

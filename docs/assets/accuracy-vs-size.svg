@@ -55,7 +55,7 @@ h1 { font-size: 38pt; line-height: 1.04; letter-spacing: -0.032em; }
 .side { font-size: 8.5pt; line-height: 1.6; color: var(--ink-3); }
 div.row { align-items: first baseline; }
 .row figcaption { margin-top: -0.8mm; }
-.bytes { display: block; width: 100%; }
+.bytes { display: block; width: 98mm; }
 .bytes .all { fill: #dadada; }
 .bytes .few { fill: var(--qt); }
 .bytes .gaps { fill: none; stroke: #fff; stroke-width: 0.25; }
@@ -67,13 +67,13 @@ div.row { align-items: first baseline; }
 /* Sections */
 
 section { break-before: page; }
-section.on-same-page { break-before: auto; margin-top: 13mm; }
+section.on-same-page { break-before: auto; margin-top: 12mm; }
 .head { margin-bottom: 7mm; break-inside: avoid; break-after: avoid; }
 .no { margin-bottom: 1mm; font-size: 8.5pt; color: var(--ink-3); }
 h2 { font-size: 15.5pt; line-height: 1.18; letter-spacing: -0.018em; }
 figure { break-inside: avoid; }
 figcaption, .note { margin-top: 3mm; max-width: 140mm; }
-section > * + figure, section > * + table, section > * + .scroll, section > * + dl { margin-top: 7mm; }
+section > * + figure, section > * + table, section > * + .scroll, section > * + dl, section > * + .pair { margin-top: 7mm; }
 .facts > div { padding-block: 2.5mm; border-top: 0.5pt solid var(--line); break-inside: avoid; }
 
 /* Tables */
@@ -86,7 +86,9 @@ th { color: var(--ink); font-weight: 600; }
 tbody th { font-weight: 400; }
 thead th { border-bottom-color: var(--ink); color: var(--ink-3); font-weight: 400; vertical-align: bottom; }
 .over th { border: 0; text-align: center; }
-.types tr:not(.over) > :nth-child(7) { padding-left: 7mm; }
+.types { font-size: 7.5pt; }
+.types th, .types td { padding-inline: 0.7mm; }
+.types tr:not(.over) > :nth-child(5n + 7) { padding-left: 4mm; }
 th:first-child, .left { text-align: left; }
 .text { text-align: left; white-space: normal; }
 tbody tr:last-child > * { border-bottom: 0; }
@@ -118,7 +120,7 @@ svg text { font-size: 12px; fill: var(--ink-3); }
 
 /* Per jet type */
 
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; align-items: start; }
 .heat { table-layout: fixed; border-spacing: 0.4mm; }
 .heat caption { display: none; } /* its first cell says the same */
 .heat th, .heat td { padding: 1.2mm 0; border: 0; text-align: center; }
@@ -163,7 +165,53 @@ svg text { font-size: 12px; fill: var(--ink-3); }
 /* Code */
 
 pre { margin: 0; padding: 3mm 4mm; border-radius: 1.5mm; background: var(--fill); color: var(--ink); font: 8.25pt/1.6 Consolas, ui-monospace, monospace; }
+
+/* Second heading inside a chapter: the same two columns again */
+
+h3 { margin: 0; font-size: 9.5pt; line-height: 1.5; }
+.again { margin-top: 9mm; break-inside: avoid; break-after: avoid; }
+
+/* Steps, confidence bins and the other shaded tables */
+
+.group th { padding-top: 4mm; border-bottom-color: var(--edge); font-weight: 600; }
+tbody tr.group:first-child th { padding-top: 1.6mm; }
+.steps .d, .bins .d, .bins .few { padding-inline: 0; border-color: #fff; border-right: 0.5pt solid #fff; text-align: center; color: var(--ink); }
+.steps .d { width: 13mm; }
+.steps thead tr:last-child th:nth-child(n + 5), .bins thead th:nth-child(n + 3) { text-align: center; }
+.bins .few { color: var(--ink-3); }
+.bins .d, .bins .few { width: 10mm; }
+.bins tbody th { vertical-align: top; }
+.bins .first-of-model > * { border-top: 0.5pt solid var(--edge); }
+
+/* Where the jets end up */
+
+.matrices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm 7mm; }
+.matrix { table-layout: fixed; border-spacing: 0.3mm; font-size: 7pt; line-height: 1.25; }
+.matrix caption { padding: 0 0 0.6mm 0.6mm; font-size: 8pt; font-weight: 400; }
+.matrix.on caption { font-weight: 600; }
+.matrix th, .matrix td { padding: 0.25mm 0; border: 0; text-align: center; }
+.matrix th:first-child { width: 9mm; padding-left: 0.6mm; text-align: left; font-weight: 400; }
+.matrix td { border-radius: 0.6mm; color: var(--ink); }
+.matrix .hit { font-weight: 600; background: var(--fill); }
+
+/* The smallest network, printed */
+
+.ints { font-size: 7pt; }
+.ints th, .ints td { padding: 0.3mm 0.9mm; }
+.ints th:first-child { width: 11mm; }
+.ints .bias { padding-left: 3mm; }
+.ints .by { color: var(--ink-3); }
+.features td, .features th { padding-block: 0.75mm; }
+:is(.features, .work) :is(td:first-child, tbody th) { text-align: left; }
+.neuron { font-size: 6.75pt; }
+.neuron th, .neuron td { padding-inline: 0.7mm; }
+.neuron .none { color: #b5b5b5; }
+.beside { display: grid; grid-template-columns: 104mm 1fr; gap: 9mm; margin-top: 7mm; }
+.flow { font-size: 8pt; font-variant-numeric: tabular-nums; }
+.flow dt { margin-bottom: 0.4mm; }
+.flow div + div { margin-top: 3mm; }
+tfoot > tr > * { border-top: 0.5pt solid var(--ink); border-bottom: 0; color: var(--ink); font-weight: 600; }
 </style>
 <rect width="860" height="540" fill="#fff"/><g class="fp"><circle class="dot" cx="27" cy="22" r="6.5"/><text x="40" y="26">Full precision</text></g><g class="qt"><circle class="dot" cx="146" cy="22" r="6.5"/><text x="159" y="26">Quantized</text></g><g class="pr"><circle class="dot" cx="246" cy="22" r="6.5"/><text x="259" y="26">Pruned</text></g>
-<svg x="56" y="76" width="784" height="404" overflow="visible"><rect class="zone" width="100%" height="41.88%"/><line class="grid" x1="0" x2="100%" y1="91.38%" y2="91.38%"/><text x="0" dx="-8" y="91.38%" dy="4" text-anchor="end">74.5</text><line class="grid" x1="0" x2="100%" y1="74.14%" y2="74.14%"/><text x="0" dx="-8" y="74.14%" dy="4" text-anchor="end">75.0</text><line class="grid" x1="0" x2="100%" y1="56.90%" y2="56.90%"/><text x="0" dx="-8" y="56.90%" dy="4" text-anchor="end">75.5</text><line class="grid" x1="0" x2="100%" y1="39.66%" y2="39.66%"/><text x="0" dx="-8" y="39.66%" dy="4" text-anchor="end">76.0</text><line class="grid" x1="0" x2="100%" y1="22.41%" y2="22.41%"/><text x="0" dx="-8" y="22.41%" dy="4" text-anchor="end">76.5</text><line class="grid" x1="0" x2="100%" y1="5.17%" y2="5.17%"/><text x="0" dx="-8" y="5.17%" dy="4" text-anchor="end">77.0</text><text x="5.57%" y="100%" dy="20" text-anchor="middle">0.5</text><text x="22.87%" y="100%" dy="20" text-anchor="middle">1</text><text x="40.16%" y="100%" dy="20" text-anchor="middle">2</text><text x="63.03%" y="100%" dy="20" text-anchor="middle">5</text><text x="80.32%" y="100%" dy="20" text-anchor="middle">10</text><text x="97.62%" y="100%" dy="20" text-anchor="middle">20</text><text x="0" dx="-36" y="0" dy="-22">Accuracy (%)</text><text x="100%" y="100%" dy="42" text-anchor="end">Effective size (KiB, log scale)</text><line class="limit" x1="0" x2="100%" y1="41.88%" y2="41.88%"/><text x="100%" y="41.88%" dy="17" text-anchor="end">1 pp below the best (75.94%)</text><g class="pt qt named on" data-m="mlp_16_8_8_qat8" data-name="16-8-8 QAT 8b" data-acc="75.97%" data-size="0.513 KiB"><line class="range" x1="6.19%" x2="6.19%" y1="34.28%" y2="47.69%"/><circle class="dot" cx="6.19%" cy="40.62%" r="6.5"/><circle class="ring" cx="6.19%" cy="40.62%" r="9.5"/><text x="6.19%" dx="-6" y="47.69%" dy="20" text-anchor="start">16-8-8 QAT 8b</text></g><g class="pt qt" data-m="mlp_32_16_16_qat6" data-name="32-16-16 QAT 6b" data-acc="76.00%" data-size="1.047 KiB"><line class="range" x1="24.00%" x2="24.00%" y1="37.99%" y2="42.59%"/><circle class="dot" cx="24.00%" cy="39.75%" r="6.5"/><circle class="ring" cx="24.00%" cy="39.75%" r="9.5"/><text x="24.00%" dx="0" y="37.99%" dy="-11" text-anchor="middle">32-16-16 QAT 6b</text></g><g class="pt qt" data-m="mlp_32_16_16_qat8" data-name="32-16-16 QAT 8b" data-acc="76.56%" data-size="1.396 KiB"><line class="range" x1="31.18%" x2="31.18%" y1="18.22%" y2="21.54%"/><circle class="dot" cx="31.18%" cy="20.31%" r="6.5"/><circle class="ring" cx="31.18%" cy="20.31%" r="9.5"/><text x="31.18%" dx="0" y="18.22%" dy="-11" text-anchor="middle">32-16-16 QAT 8b</text></g><g class="pt fp" data-m="mlp_16_8_8" data-name="16-8-8 FP32" data-acc="76.06%" data-size="2.051 KiB"><line class="range" x1="40.79%" x2="40.79%" y1="31.87%" y2="47.52%"/><circle class="dot" cx="40.79%" cy="37.45%" r="6.5"/><circle class="ring" cx="40.79%" cy="37.45%" r="9.5"/><text x="40.79%" dx="6" y="31.87%" dy="-11" text-anchor="end">16-8-8 FP32</text></g><g class="pt qt named" data-m="mlp_64_32_32_qat4" data-name="64-32-32 QAT 4b" data-acc="74.63%" data-size="2.143 KiB"><line class="range" x1="41.89%" x2="41.89%" y1="81.56%" y2="94.05%"/><circle class="dot" cx="41.89%" cy="86.90%" r="6.5"/><circle class="ring" cx="41.89%" cy="86.90%" r="9.5"/><text x="41.89%" dx="14" y="86.90%" dy="4" text-anchor="start">64-32-32 QAT 4b</text></g><g class="pt pr named" data-m="mlp_64_32_32_pruned90" data-name="Pruned 90%" data-acc="75.08%" data-size="2.184 KiB"><line class="range" x1="42.35%" x2="42.35%" y1="61.98%" y2="76.88%"/><circle class="dot" cx="42.35%" cy="71.30%" r="6.5"/><circle class="ring" cx="42.35%" cy="71.30%" r="9.5"/><text x="42.35%" dx="14" y="71.30%" dy="4" text-anchor="start">Pruned 90%</text></g><g class="pt qt" data-m="mlp_64_32_32_qat6" data-name="64-32-32 QAT 6b" data-acc="76.42%" data-size="3.215 KiB"><line class="range" x1="52.00%" x2="52.00%" y1="17.83%" y2="34.56%"/><circle class="dot" cx="52.00%" cy="25.20%" r="6.5"/><circle class="ring" cx="52.00%" cy="25.20%" r="9.5"/><text x="52.00%" dx="0" y="34.56%" dy="20" text-anchor="middle">64-32-32 QAT 6b</text></g><g class="pt qt" data-m="mlp_64_32_32_qat8" data-name="64-32-32 QAT 8b" data-acc="76.89%" data-size="4.286 KiB"><line class="range" x1="59.18%" x2="59.18%" y1="5.89%" y2="10.30%"/><circle class="dot" cx="59.18%" cy="8.91%" r="6.5"/><circle class="ring" cx="59.18%" cy="8.91%" r="9.5"/><text x="59.18%" dx="6" y="5.89%" dy="-11" text-anchor="end">64-32-32 QAT 8b</text></g><g class="pt qt" data-m="mlp_64_32_32_onnx_int8" data-name="64-32-32 INT8 PTQ" data-acc="76.47%" data-size="4.676 KiB"><line class="range" x1="61.35%" x2="61.35%" y1="20.16%" y2="26.28%"/><circle class="dot" cx="61.35%" cy="23.42%" r="6.5"/><circle class="ring" cx="61.35%" cy="23.42%" r="9.5"/><text x="61.35%" dx="-6" y="26.28%" dy="20" text-anchor="start">64-32-32 INT8 PTQ</text></g><g class="pt pr crowded" data-m="mlp_64_32_32_pruned75" data-name="Pruned 75%" data-acc="76.56%" data-size="4.676 KiB"><line class="range" x1="61.35%" x2="61.35%" y1="17.55%" y2="22.73%"/><circle class="dot" cx="61.35%" cy="20.39%" r="6.5"/><circle class="ring" cx="61.35%" cy="20.39%" r="9.5"/><text x="61.35%" dx="6" y="17.55%" dy="-11" text-anchor="end">Pruned 75%</text></g><g class="pt fp" data-m="mlp_32_16_16" data-name="32-16-16 FP32" data-acc="76.63%" data-size="5.582 KiB"><line class="range" x1="65.78%" x2="65.78%" y1="15.61%" y2="20.07%"/><circle class="dot" cx="65.78%" cy="17.92%" r="6.5"/><circle class="ring" cx="65.78%" cy="17.92%" r="9.5"/><text x="65.78%" dx="14" y="17.92%" dy="4" text-anchor="start">32-16-16 FP32</text></g><g class="pt pr" data-m="mlp_64_32_32_pruned50" data-name="Pruned 50%" data-acc="76.89%" data-size="8.832 KiB"><line class="range" x1="77.23%" x2="77.23%" y1="5.53%" y2="10.82%"/><circle class="dot" cx="77.23%" cy="9.10%" r="6.5"/><circle class="ring" cx="77.23%" cy="9.10%" r="9.5"/><text x="77.23%" dx="14" y="9.10%" dy="4" text-anchor="start">Pruned 50%</text></g><g class="pt fp named" data-m="mlp_64_32_32" data-name="64-32-32 FP32" data-acc="76.94%" data-size="17.145 KiB"><line class="range" x1="93.78%" x2="93.78%" y1="5.75%" y2="8.69%"/><circle class="dot" cx="93.78%" cy="7.39%" r="6.5"/><circle class="ring" cx="93.78%" cy="7.39%" r="9.5"/><text x="93.78%" dx="6" y="5.75%" dy="-11" text-anchor="end">64-32-32 FP32 (best)</text></g></svg>
+<svg x="56" y="76" width="784" height="404" overflow="visible"><rect class="zone" width="100%" height="41.88%"/><line class="grid" x1="0" x2="100%" y1="91.38%" y2="91.38%"/><text x="0" dx="-8" y="91.38%" dy="4" text-anchor="end">74.5</text><line class="grid" x1="0" x2="100%" y1="74.14%" y2="74.14%"/><text x="0" dx="-8" y="74.14%" dy="4" text-anchor="end">75.0</text><line class="grid" x1="0" x2="100%" y1="56.90%" y2="56.90%"/><text x="0" dx="-8" y="56.90%" dy="4" text-anchor="end">75.5</text><line class="grid" x1="0" x2="100%" y1="39.66%" y2="39.66%"/><text x="0" dx="-8" y="39.66%" dy="4" text-anchor="end">76.0</text><line class="grid" x1="0" x2="100%" y1="22.41%" y2="22.41%"/><text x="0" dx="-8" y="22.41%" dy="4" text-anchor="end">76.5</text><line class="grid" x1="0" x2="100%" y1="5.17%" y2="5.17%"/><text x="0" dx="-8" y="5.17%" dy="4" text-anchor="end">77.0</text><text x="5.57%" y="100%" dy="20" text-anchor="middle">0.5</text><text x="22.87%" y="100%" dy="20" text-anchor="middle">1</text><text x="40.16%" y="100%" dy="20" text-anchor="middle">2</text><text x="63.03%" y="100%" dy="20" text-anchor="middle">5</text><text x="80.32%" y="100%" dy="20" text-anchor="middle">10</text><text x="97.62%" y="100%" dy="20" text-anchor="middle">20</text><text x="0" dx="-36" y="0" dy="-22">Accuracy (%)</text><text x="100%" y="100%" dy="42" text-anchor="end">Effective size (KiB, log scale)</text><line class="limit" x1="0" x2="100%" y1="41.88%" y2="41.88%"/><text x="100%" y="41.88%" dy="17" text-anchor="end">1 pp below the best (75.94%)</text><g class="pt qt named on" data-m="mlp_16_8_8_qat8"><line class="range" x1="6.19%" x2="6.19%" y1="34.28%" y2="47.69%"/><circle class="dot" cx="6.19%" cy="40.62%" r="6.5"/><circle class="ring" cx="6.19%" cy="40.62%" r="9.5"/><text x="6.19%" dx="-6" y="47.69%" dy="20" text-anchor="start">16-8-8 QAT 8b</text></g><g class="pt qt" data-m="mlp_32_16_16_qat6"><line class="range" x1="24.00%" x2="24.00%" y1="37.99%" y2="42.59%"/><circle class="dot" cx="24.00%" cy="39.75%" r="6.5"/><circle class="ring" cx="24.00%" cy="39.75%" r="9.5"/><text x="24.00%" dx="0" y="37.99%" dy="-11" text-anchor="middle">32-16-16 QAT 6b</text></g><g class="pt qt" data-m="mlp_32_16_16_qat8"><line class="range" x1="31.18%" x2="31.18%" y1="18.22%" y2="21.54%"/><circle class="dot" cx="31.18%" cy="20.31%" r="6.5"/><circle class="ring" cx="31.18%" cy="20.31%" r="9.5"/><text x="31.18%" dx="0" y="18.22%" dy="-11" text-anchor="middle">32-16-16 QAT 8b</text></g><g class="pt fp" data-m="mlp_16_8_8"><line class="range" x1="40.79%" x2="40.79%" y1="31.87%" y2="47.52%"/><circle class="dot" cx="40.79%" cy="37.45%" r="6.5"/><circle class="ring" cx="40.79%" cy="37.45%" r="9.5"/><text x="40.79%" dx="6" y="31.87%" dy="-11" text-anchor="end">16-8-8 FP32</text></g><g class="pt qt named" data-m="mlp_64_32_32_qat4"><line class="range" x1="41.89%" x2="41.89%" y1="81.56%" y2="94.05%"/><circle class="dot" cx="41.89%" cy="86.90%" r="6.5"/><circle class="ring" cx="41.89%" cy="86.90%" r="9.5"/><text x="41.89%" dx="14" y="86.90%" dy="4" text-anchor="start">64-32-32 QAT 4b</text></g><g class="pt pr named" data-m="mlp_64_32_32_pruned90"><line class="range" x1="42.35%" x2="42.35%" y1="61.98%" y2="76.88%"/><circle class="dot" cx="42.35%" cy="71.30%" r="6.5"/><circle class="ring" cx="42.35%" cy="71.30%" r="9.5"/><text x="42.35%" dx="14" y="71.30%" dy="4" text-anchor="start">Pruned 90%</text></g><g class="pt qt" data-m="mlp_64_32_32_qat6"><line class="range" x1="52.00%" x2="52.00%" y1="17.83%" y2="34.56%"/><circle class="dot" cx="52.00%" cy="25.20%" r="6.5"/><circle class="ring" cx="52.00%" cy="25.20%" r="9.5"/><text x="52.00%" dx="0" y="34.56%" dy="20" text-anchor="middle">64-32-32 QAT 6b</text></g><g class="pt qt" data-m="mlp_64_32_32_qat8"><line class="range" x1="59.18%" x2="59.18%" y1="5.89%" y2="10.30%"/><circle class="dot" cx="59.18%" cy="8.91%" r="6.5"/><circle class="ring" cx="59.18%" cy="8.91%" r="9.5"/><text x="59.18%" dx="6" y="5.89%" dy="-11" text-anchor="end">64-32-32 QAT 8b</text></g><g class="pt qt" data-m="mlp_64_32_32_onnx_int8"><line class="range" x1="61.35%" x2="61.35%" y1="20.16%" y2="26.28%"/><circle class="dot" cx="61.35%" cy="23.42%" r="6.5"/><circle class="ring" cx="61.35%" cy="23.42%" r="9.5"/><text x="61.35%" dx="-6" y="26.28%" dy="20" text-anchor="start">64-32-32 INT8 PTQ</text></g><g class="pt pr" data-m="mlp_64_32_32_pruned75"><line class="range" x1="61.35%" x2="61.35%" y1="17.55%" y2="22.73%"/><circle class="dot" cx="61.35%" cy="20.39%" r="6.5"/><circle class="ring" cx="61.35%" cy="20.39%" r="9.5"/><text x="61.35%" dx="6" y="17.55%" dy="-11" text-anchor="end">Pruned 75%</text></g><g class="pt fp" data-m="mlp_32_16_16"><line class="range" x1="65.78%" x2="65.78%" y1="15.61%" y2="20.07%"/><circle class="dot" cx="65.78%" cy="17.92%" r="6.5"/><circle class="ring" cx="65.78%" cy="17.92%" r="9.5"/><text x="65.78%" dx="14" y="17.92%" dy="4" text-anchor="start">32-16-16 FP32</text></g><g class="pt pr" data-m="mlp_64_32_32_pruned50"><line class="range" x1="77.23%" x2="77.23%" y1="5.53%" y2="10.82%"/><circle class="dot" cx="77.23%" cy="9.10%" r="6.5"/><circle class="ring" cx="77.23%" cy="9.10%" r="9.5"/><text x="77.23%" dx="14" y="9.10%" dy="4" text-anchor="start">Pruned 50%</text></g><g class="pt fp named" data-m="mlp_64_32_32"><line class="range" x1="93.78%" x2="93.78%" y1="5.75%" y2="8.69%"/><circle class="dot" cx="93.78%" cy="7.39%" r="6.5"/><circle class="ring" cx="93.78%" cy="7.39%" r="9.5"/><text x="93.78%" dx="6" y="5.75%" dy="-11" text-anchor="end">64-32-32 FP32 (best)</text></g></svg>
 </svg>

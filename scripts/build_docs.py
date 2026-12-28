@@ -1,6 +1,7 @@
-"""Write the results page (docs/index.html), its chart for the README, and the PDF guide's HTML.
+"""Write the interactive page (docs/index.html), the README's chart, and the PDF guide's HTML.
 
-All numbers and tables come from results/*.json, so the documents cannot drift from the experiments.
+The page explains the findings, the guide holds every detail. All numbers in both come from results/*.json,
+so the documents cannot drift from the experiments.
 
 A browser turns build/guide.html into docs/jet-tagging-latency-guide.pdf. With Edge or Chrome:
 
@@ -14,7 +15,6 @@ import html
 import json
 import math
 import re
-import shutil
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -38,7 +38,7 @@ CLASS_META = {
     "q": {
         "name": "Quark (q)",
         "prongs": "1-prong (color triplet)",
-        "physics": "Narrower QCD shower than gluons; intrinsically hardest jet class to isolate from background (lowest baseline rejection: 20.3×).",
+        "physics": "Narrower QCD shower than gluons; intrinsically hardest jet class to isolate from background (lowest baseline rejection: {q_rejection:.1f}×).",
     },
     "t": {
         "name": "Top quark (t)",
@@ -48,12 +48,12 @@ CLASS_META = {
     "w": {
         "name": "W boson (w)",
         "prongs": "2-prong (W → qq′)",
-        "physics": "Boosted two-prong decay peaking near 80.4 GeV; shares tight overlap with the Z boson peak (~91.2 GeV) and falls sharply under 4-bit quantization.",
+        "physics": "Boosted two-prong decay with a mass peak near 80.4 GeV, only 11 GeV below the Z; loses {w_loss:.1f} points of recall with 4-bit weights.",
     },
     "z": {
         "name": "Z boson (z)",
         "prongs": "2-prong (Z → qq̄)",
-        "physics": "Boosted two-prong decay peaking near 91.2 GeV; achieves the highest baseline rejection (773.0×) and loses up to 59.3% of it at 4-bit QAT.",
+        "physics": "Boosted two-prong decay with a mass peak near 91.2 GeV; has the highest baseline rejection ({z_rejection:.1f}×) and loses {z_loss:.1f}% of it with 4-bit weights.",
     },
 }
 
@@ -98,14 +98,6 @@ def fmt_ratio(r: dict[str, Any], ref_kb: float) -> str:
     return f"{r['compression_vs_64_32_32_fp32']:.1f}×"
 
 
-def fmt_params(r: dict[str, Any]) -> str:
-    if r["name"] == "hist_gbdt":
-        return f"{r['total_params']:,} nodes"
-    if r["weight_sparsity"] > 0:
-        return f"{r['total_params']:,} ({r['weight_sparsity']*100:.0f}% sparse)"
-    return f"{r['total_params']:,}"
-
-
 def fmt_size(kb: float) -> str:
     if kb >= 100:
         return f"{kb:,.1f}"
@@ -119,8 +111,8 @@ def fmt_signed(val: float, digits: int = 2) -> str:
     return s.replace("-", "−")
 
 
-# Page only: colour group per family, then the side and anchor of each dot's label, picked so that no
-# two labels collide. "named" ones also show on a narrow chart, "crowded" ones only while followed.
+# Colour group per family, then the side and anchor of each dot's label, picked so that no two labels
+# collide. On the page only the "named" ones show, and the one that is chosen.
 GROUP = {
     "mlp_fp32": "fp",
     "mlp_small": "fp",
@@ -130,7 +122,7 @@ GROUP = {
     "pruned": "pr",
     "baseline": "bl",
 }
-GROUP_LABEL = {"fp": "Full precision", "qt": "Quantized", "pr": "Pruned", "bl": "Baselines (off the chart)"}
+GROUP_LABEL = {"fp": "Full precision", "qt": "Quantized", "pr": "Pruned"}
 DOT_LABEL = {
     "mlp_16_8_8_qat8": ("below", "start", "named"),
     "mlp_32_16_16_qat6": ("above", "middle", ""),
@@ -141,7 +133,7 @@ DOT_LABEL = {
     "mlp_64_32_32_qat6": ("below", "middle", ""),
     "mlp_64_32_32_qat8": ("above", "end", ""),
     "mlp_64_32_32_onnx_int8": ("below", "start", ""),
-    "mlp_64_32_32_pruned75": ("above", "end", "crowded"),
+    "mlp_64_32_32_pruned75": ("above", "end", ""),
     "mlp_32_16_16": ("right", "start", ""),
     "mlp_64_32_32_pruned50": ("right", "start", ""),
     "mlp_64_32_32": ("above", "end", "named"),
@@ -169,7 +161,7 @@ def jet_drawing(c: str) -> str:
 def tint(v: float, top: float) -> str:
     """Grey at zero, towards red for a loss and blue for a gain."""
     pole = (0xEC, 0x46, 0x47) if v < 0 else (0x25, 0x7D, 0xE0)
-    return "#" + "".join(f"{round(0xF3 + (p - 0xF3) * 0.62 * abs(v) / top):02x}" for p in pole)
+    return "#" + "".join(f"{round(0xF3 + (p - 0xF3) * 0.62 * min(1, abs(v) / top)):02x}" for p in pole)
 
 
 def build_html(
@@ -179,6 +171,8 @@ def build_html(
     onnx_ptq: dict[str, Any],
     qat: dict[str, Any],
     pruning: dict[str, Any],
+    trained: dict[str, Any],
+    demo: dict[str, Any],
 ) -> tuple[str, str, str]:
     """Return the page, the guide and the README's chart."""
     models = summary["models"]
@@ -219,6 +213,14 @@ def build_html(
     def rejection(m: dict[str, Any], c: str) -> float:
         return (m["bg_rejection_at_50"][c]["mean"] / ref["bg_rejection_at_50"][c]["mean"] - 1) * 100
 
+    runs = {**trained["models"], **onnx_ptq["models"], **pruning["models"], **qat["models"]}
+
+    def per_seed(m: dict[str, Any], key: str) -> list[Any]:
+        return [run["metrics"][key] for run in runs[m["name"]]["per_seed"]]
+
+    def size(m: dict[str, Any]) -> int:
+        return math.floor(m["effective_size_kb"] * 1024 + 0.5)
+
     def true_gap(c: str) -> list[float]:
         return sorted(m["signed_gap_true"][c]["mean"] * 100 for m in nets)
 
@@ -251,61 +253,39 @@ def build_html(
     def sy(acc: float) -> str:
         return f"{(y1 - acc) / (y1 - y0) * 100:.2f}%"
 
-    chart = f'<rect class="zone" width="100%" height="{sy(limit * 100)}"/>'
+    axes = f'<rect class="zone" width="100%" height="{sy(limit * 100)}"/>'
     for t in (74.5, 75, 75.5, 76, 76.5, 77):
-        chart += (
+        axes += (
             f'<line class="grid" x1="0" x2="100%" y1="{sy(t)}" y2="{sy(t)}"/>'
             f'<text x="0" dx="-8" y="{sy(t)}" dy="4" text-anchor="end">{t:.1f}</text>'
         )
     for t in (0.5, 1, 2, 5, 10, 20):
-        chart += f'<text x="{sx(t)}" y="100%" dy="20" text-anchor="middle">{t:g}</text>'
-    chart += (
+        axes += f'<text x="{sx(t)}" y="100%" dy="20" text-anchor="middle">{t:g}</text>'
+    axes += (
         '<text x="0" dx="-36" y="0" dy="-22">Accuracy (%)</text>'
         '<text x="100%" y="100%" dy="42" text-anchor="end">Effective size (KiB, log scale)</text>'
         f'<line class="limit" x1="0" x2="100%" y1="{sy(limit * 100)}" y2="{sy(limit * 100)}"/>'
         f'<text x="100%" y="{sy(limit * 100)}" dy="17" text-anchor="end">1 pp below the best ({pct(limit)}%)</text>'
     )
-    for m in nets:
-        x, y = sx(m["effective_size_kb"]), sy(m["acc_mean"] * 100)
-        top, bottom = sy(m["acc_max"] * 100), sy(m["acc_min"] * 100)
-        side, anchor, shown = DOT_LABEL[m["name"]]
-        classes = f'pt {GROUP[m["family"]]} {shown}'.strip()
-        ty, dy = {"above": (top, -11), "below": (bottom, 20), "right": (y, 4)}[side]
-        dx = 14 if side == "right" else {"start": -6, "middle": 0, "end": 6}[anchor]
-        chart += (
-            f'<g {tag(m, classes)} data-name="{label(m)}"'
-            f' data-acc="{pct(m["acc_mean"])}%" data-size="{fmt_size(m["effective_size_kb"])} KiB">'
-            f'<line class="range" x1="{x}" x2="{x}" y1="{top}" y2="{bottom}"/>'
-            f'<circle class="dot" cx="{x}" cy="{y}" r="6.5"/><circle class="ring" cx="{x}" cy="{y}" r="9.5"/>'
-            f'<text x="{x}" dx="{dx}" y="{ty}" dy="{dy}" text-anchor="{anchor}">{label(m)}{" (best)" if m is ref else ""}</text></g>'
-        )
 
-    options = ""
-    for group, group_label in GROUP_LABEL.items():
-        options += f'<optgroup label="{group_label}">'
-        for m in models:
-            if GROUP[m["family"]] == group:
-                options += f'<option value="{m["name"]}"{" selected" if m is win else ""}>{label(m)}</option>'
-        options += "</optgroup>"
+    def network_dots(name: Any, ring: str) -> str:
+        marks = ""
+        for m in nets:
+            x, y = sx(m["effective_size_kb"]), sy(m["acc_mean"] * 100)
+            top, bottom = sy(m["acc_max"] * 100), sy(m["acc_min"] * 100)
+            side, anchor, shown = DOT_LABEL[m["name"]]
+            ty, dy = {"above": (top, -11), "below": (bottom, 20), "right": (y, 4)}[side]
+            dx = 14 if side == "right" else {"start": -6, "middle": 0, "end": 6}[anchor]
+            classes = f'pt {GROUP[m["family"]]} {shown}'.strip()
+            marks += (
+                f'<g {tag(m, classes)}>'
+                f'<line class="range" x1="{x}" x2="{x}" y1="{top}" y2="{bottom}"/>'
+                f'<circle class="dot" cx="{x}" cy="{y}" r="6.5"/>{ring.format(x=x, y=y)}'
+                f'<text x="{x}" dx="{dx}" y="{ty}" dy="{dy}" text-anchor="{anchor}">{name(m)}{" (best)" if m is ref else ""}</text></g>'
+            )
+        return marks
 
-    panels = ""
-    for m in models:
-        ratio = fmt_ratio(m, ref_kb)
-        facts = [
-            ("Method", FAMILY_LABEL[m["family"]]),
-            ("Parameters", fmt_params(m)),
-            ("Effective size", f'{fmt_size(m["effective_size_kb"])} KiB'),
-            ("Against the best", "Is the best" if m is ref else ratio if "larger" in ratio else f"{ratio} smaller"),
-            ("Accuracy", f'{pct(m["acc_mean"])}% <small>{seeds(m, "acc")}</small>'),
-            ("Change", f'{fmt_signed(m["delta_acc_vs_ref_pp"])} pp'),
-            ("Within 1 pp", "Every seed" if m["acc_min"] >= limit else "On average" if m["acc_mean"] >= limit else "No"),
-            ("Calibration error", f'{pct(m["ece_mean"])}% <small>{seeds(m, "ece")}</small>'),
-            (
-                "Confidence gap",
-                f'{fmt_signed(m["signed_overconf_mean"] * 100)} pp <small>{seeds(m, "signed_overconf", True)}</small>',
-            ),
-        ]
-        panels += f"<dl {tag(m)}>" + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in facts) + "</dl>\n"
+    chart = axes + network_dots(label, '<circle class="ring" cx="{x}" cy="{y}" r="9.5"/>')
 
     # Change per jet type
     jet_heads = "".join(f'<th scope="col">{jet_drawing(c)}{JET_NAME[c]}</th>' for c in CLASSES)
@@ -350,16 +330,11 @@ def build_html(
         rejection,
         1,
     )
-    jet_types = "".join(
-        f'<div><dt>{CLASS_META[c]["name"]}: {CLASS_META[c]["prongs"]}</dt><dd>{CLASS_META[c]["physics"]}</dd></div>'
-        for c in CLASSES
-    )
-
-    def per_jet_table(caption: str, extra: str, row: Any) -> str:
+    def per_jet_table(caption: str, row: Any) -> str:
         heads = "".join(f'<th scope="col">{JET_NAME[c]}</th>' for c in CLASSES)
         rows = "".join(f'<tr {tag(m)}><th scope="row">{label(m)}</th>{row(m)}</tr>\n' for m in models)
         return f"""<div class="scroll" tabindex="0" role="region" aria-label="{caption}"><table><caption class="sr">{caption}</caption>
-<thead><tr><th scope="col">Model</th>{extra}{heads}</tr></thead><tbody>
+<thead><tr><th scope="col">Model</th>{heads}</tr></thead><tbody>
 {rows}</tbody></table></div>"""
 
     def rejection_cells(m: dict[str, Any]) -> str:
@@ -370,13 +345,7 @@ def build_html(
             cells += f'<td><b>{r["mean"]:.1f}</b>{span}</td>'
         return cells
 
-    rejection_table = per_jet_table("Background rejection by jet type, mean and seed range", "", rejection_cells)
-    classwise_table = per_jet_table(
-        "Calibration error by jet type, in percent",
-        '<th scope="col">All jets</th>',
-        lambda m: f'<td>{pct(m["ece_mean"])}</td>'
-        + "".join(f'<td>{pct(m["classwise_ece"][c]["mean"])}</td>' for c in CLASSES),
-    )
+    rejection_table = per_jet_table("Background rejection by jet type, mean and seed range", rejection_cells)
 
     # Calibration: one strip per model and measure
     scales = {"ece": (0, 1.6, (0, 0.5, 1, 1.5)), "signed_overconf": (-1.6, 1.6, (-1, 0, 1))}
@@ -417,13 +386,13 @@ def build_html(
     )
 
     # Timing
-    runs = timing["models"]
-    base = runs["mlp_64_32_32_fp32"]
+    runs_timed = timing["models"]
+    base = runs_timed["mlp_64_32_32_fp32"]
 
     def versus(ours: float, theirs: float) -> str:
         return f"{theirs / ours:.2f}× faster" if ours <= theirs else f"{ours / theirs:.2f}× slower"
 
-    slowest = max(r["single_jet"]["median_us"] for r in runs.values())
+    slowest = max(r["single_jet"]["median_us"] for r in runs_timed.values())
     time_rows = ""
     for key, m in (
         ("mlp_64_32_32_fp32", ref),
@@ -431,7 +400,7 @@ def build_html(
         ("mlp_32_16_16_fp32", by_name["mlp_32_16_16"]),
         ("mlp_16_8_8_fp32", small),
     ):
-        r = runs[key]
+        r = runs_timed[key]
         one, many = r["single_jet"], r["batch_1024"]
         is_base = r is base
         one_note = "" if is_base else f' <small>{versus(one["median_us"], base["single_jet"]["median_us"])}</small>'
@@ -445,280 +414,225 @@ def build_html(
             f'<td>{one["p95_us"]:.2f}</td><td>{many["p95_ms"]:.4f}</td><td>{many["per_jet_median_us"]:.3f}</td>'
             f'<td>{many["throughput_jets_per_s"] / 1e6:.2f}M</td><td>{r["disk_size_kb"]:.2f}</td></tr>\n'
         )
-    int8, tiny = runs["mlp_64_32_32_int8"], runs["mlp_16_8_8_fp32"]
+    int8, tiny = runs_timed["mlp_64_32_32_int8"], runs_timed["mlp_16_8_8_fp32"]
     int8_single = int8["single_jet"]["median_us"] / base["single_jet"]["median_us"]
     int8_batch = base["batch_1024"]["median_ms"] / int8["batch_1024"]["median_ms"]
     tiny_batch = base["batch_1024"]["median_ms"] / tiny["batch_1024"]["median_ms"]
     assert int8_single > 1 < int8_batch < tiny_batch
 
     # Every model
-    model_rows = guide_model_rows = ""
+    guide_model_rows = ""
     for m in models:
         cells = [
-            (m["effective_size_kb"], fmt_size(m["effective_size_kb"])),
-            (ref_kb / m["effective_size_kb"], fmt_ratio(m, ref_kb)),
-            (m["acc_mean"], f'<b>{pct(m["acc_mean"])}</b> <small>{seeds(m, "acc")}</small>'),
-            (m["delta_acc_vs_ref_pp"], fmt_signed(m["delta_acc_vs_ref_pp"])),
-            (m["ece_mean"], f'<b>{pct(m["ece_mean"])}</b> <small>{seeds(m, "ece")}</small>'),
-            (
-                m["signed_overconf_mean"],
-                f'<b>{fmt_signed(m["signed_overconf_mean"] * 100)}</b> <small>{seeds(m, "signed_overconf", True)}</small>',
-            ),
-            (m["total_params"], fmt_params(m)),
+            fmt_size(m["effective_size_kb"]),
+            fmt_ratio(m, ref_kb),
+            f'<b>{pct(m["acc_mean"])}</b> <small>{seeds(m, "acc")}</small>',
+            "0.00" if m is ref else fmt_signed(m["delta_acc_vs_ref_pp"]),
+            f'<b>{pct(m["ece_mean"])}</b> <small>{seeds(m, "ece")}</small>',
+            f'<b>{fmt_signed(m["signed_overconf_mean"] * 100)}</b> <small>{seeds(m, "signed_overconf", True)}</small>',
         ]
-        model_rows += (
-            f'<tr {tag(m)}><th scope="row">{label(m)}</th>'
-            + "".join(f'<td data-v="{v}">{text}</td>' for v, text in cells)
-            + f'<td class="left">{FAMILY_LABEL[m["family"]]}</td></tr>\n'
-        )
         guide_model_rows += (
             f'<tr {tag(m)}><th scope="row">{label(m)}</th>'
-            + "".join(f"<td>{text}</td>" for _, text in cells[:-1])
+            + "".join(f"<td>{text}</td>" for text in cells)
             + "</tr>\n"
         )
-    model_columns = (
-        ("Size (KiB)", ' aria-sort="ascending"'),
-        ("Smaller by", ""),
-        ("Accuracy (%)", ""),
-        ("Change (pp)", ""),
-        ("ECE (%)", ""),
-        ("Gap (pp)", ""),
-        ("Parameters", ""),
-    )
-    model_heads = "".join(
-        f'<th scope="col"{order}><button type="button" disabled>{name}</button></th>' for name, order in model_columns
-    )
-
-    w, z, q, g = (true_gap(c) for c in "wzqg")
-    features = ", ".join(f"<code>{html.escape(name)}</code>" for name in ds["feature_names"])
-    split = " / ".join(f"{ds['split_sizes'][part]:,}" for part in ("train", "val", "test"))
-    css = (ROOT / "scripts" / "page.css").read_text(encoding="utf-8")
-    js = (ROOT / "scripts" / "page.js").read_text(encoding="utf-8")
-    icon = quote(jet_drawing("t").replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#171717" stroke-width="2"'))
-
-    # Text that the page and the guide share
-    title = {
-        "size": f'{fmt_ratio(win, ref_kb)} smaller costs {abs(win["delta_acc_vs_ref_pp"]):.2f} points of accuracy',
-        "jets": "Gluon and W jets lose the most recall, top and Z the most rejection",
-        "calibration": "Small networks stay well calibrated. Extreme compression breaks that.",
-        "timing": "On a CPU, the gain mostly shows in batches",
-    }
-    lead = f"""A {win_bytes}-byte network stays within one percentage point of a model {fmt_ratio(win, ref_kb)} its size. How it gets small matters: the large network cut to 4-bit weights is still four times bigger than that, yet less accurate, worse on all five jet types, and twice as badly calibrated."""
-    bytes_note = f"""One square per byte. Grey is the best model, {ref_bytes:,} bytes. Orange is the smallest one within a point of it, {win_bytes} bytes."""
-    names = f"""In the names, 16-8-8 is the size of each hidden layer, FP32 is full precision, QAT 8b was trained with 8-bit weights, and PTQ was quantized after training. Bars run from the lowest to the highest of {win["n_seeds"]} seeds."""
-    size_prose = f"""<p>The most accurate model is the 64-32-32 network at full precision: {pct(ref["acc_mean"])}% in {ref_kb:.2f} KiB. The smallest one within 1 percentage point (pp) of it, averaged over {win["n_seeds"]} seeds, is <strong>{label(win)}</strong>: {pct(win["acc_mean"])}% in {win["effective_size_kb"]:.2f} KiB. If every single seed has to clear that line, it is <strong>{label(strict)}</strong>: {pct(strict["acc_mean"])}% in {strict["effective_size_kb"]:.2f} KiB, {fmt_ratio(strict, ref_kb)} smaller.</p>
-<p>Around 2.1 KiB, three approaches land side by side. The 16-8-8 network at full precision reaches {pct(small["acc_mean"])}%. The large network pruned by 90% reaches {pct(p90["acc_mean"])}%, and with 4-bit weights {pct(q4["acc_mean"])}%. So shrink the architecture first, then quantize to 8 bits.</p>"""
-    jets_prose = f"""<p>Recall is the share of one jet type the model labels correctly. Averaged over the {len(compressed)} compressed networks, gluon falls the most ({fmt_signed(impact["g"]["mean_acc_delta_pp"])} pp), then W ({fmt_signed(impact["w"]["mean_acc_delta_pp"])} pp). The worst drops are {fmt_signed(impact["g"]["worst_acc_delta_pp"])} pp on gluon ({html.escape(by_name[impact["g"]["worst_acc_model"]]["label"])}) and {fmt_signed(impact["w"]["worst_acc_delta_pp"])} pp on W ({html.escape(by_name[impact["w"]["worst_acc_model"]]["label"])}).</p>
-<p>Background rejection is how many other jets it takes before one slips through, with the cut set to keep half of the real ones (1 / false-positive rate at 50% signal efficiency). Here top ({fmt_signed(impact["t"]["mean_bg_rej_delta_pct"], 1)}%) and Z ({fmt_signed(impact["z"]["mean_bg_rej_delta_pct"], 1)}%) lose the most. With 4-bit weights, Z falls from {impact["z"]["ref_bg_rej_50"]:.1f} to {q4["bg_rejection_at_50"]["z"]["mean"]:.1f}. The {win_bytes}-byte network pays here too: top falls from {impact["t"]["ref_bg_rej_50"]:.1f} to {win["bg_rejection_at_50"]["t"]["mean"]:.1f} ({fmt_signed(rejection(win, "t"), 1)}%).</p>
-<p>INT8 quantization after training looks harmless at {fmt_signed(ptq["delta_acc_vs_ref_pp"])} pp overall, but it moves the line between two jet types: gluon recall changes by {fmt_signed(recall(ptq, "g"))} pp and quark by {fmt_signed(recall(ptq, "q"))} pp.</p>"""
-    cal_prose = f"""<p>Calibration error (ECE) is the distance between how sure a model says it is and how often it is right, over 15 confidence bins. The confidence gap gives the direction: above zero is overconfident, below is underconfident.</p>
-<p>{len(steady)} of the {len(compressed)} compressed networks average between {pct(min(m["ece_mean"] for m in steady))}% and {pct(max(m["ece_mean"] for m in steady))}%, against {pct(ref["ece_mean"])}% for the reference. With 4-bit weights ECE reaches {pct(q4["ece_mean"])}%, {q4["ece_mean"] / ref["ece_mean"]:.1f}× the reference, and the gap lands anywhere from {seeds(q4, "signed_overconf", True)} pp depending on the seed. Pruning by 90% reaches {pct(p90["ece_mean"])}% and is underconfident in every seed.</p>
-<p>Split by true jet type, every network is overconfident on W ({fmt_signed(w[0], 1)} to {fmt_signed(w[-1], 1)} pp) and Z ({fmt_signed(z[0], 1)} to {fmt_signed(z[-1], 1)} pp), whose masses sit close together, and underconfident on quark ({fmt_signed(q[0], 1)} to {fmt_signed(q[-1], 1)} pp) and gluon ({fmt_signed(g[0], 1)} to {fmt_signed(g[-1], 1)} pp).</p>"""
-    time_prose = f"""<p>One jet at a time, most of the {tiny["single_jet"]["median_us"]:.0f}–{int8["single_jet"]["median_us"]:.0f} µs is the cost of making the call, so INT8 looks {(int8_single - 1) * 100:.0f}% slower. In batches of {base["batch_1024"]["batch_size"]:,} the arithmetic dominates: INT8 is {int8_batch:.2f}× faster and 16-8-8 is {tiny_batch:.2f}× faster.</p>
-<p>These numbers stand in for the real hardware, they do not predict it. Level-1 trigger models at the LHC run on FPGAs (for example a Xilinx VU13P through hls4ml or da4ml) in about 36–105 ns, where fewer bits directly means fewer DSPs, lookup tables and flip-flops.</p>"""
-    time_note = f"""ONNX Runtime {timing["onnxruntime_version"]} on one thread of an {timing["cpu_name"]}. {base["single_jet"]["warmup"]:,} warm-up and {base["single_jet"]["n_runs"]:,} timed single calls; {base["batch_1024"]["warmup"]:,} warm-up and {base["batch_1024"]["n_runs"]:,} timed batches. “Per jet” and “jets per second” come from the batches."""
     key = f"""<ul class="key"><li class="fp">{GROUP_LABEL["fp"]}</li><li class="qt">{GROUP_LABEL["qt"]}</li><li class="pr">{GROUP_LABEL["pr"]}</li></ul>"""
-    outside = f"""{label(logreg)} ({logreg["effective_size_kb"]:.2f} KiB, {pct(logreg["acc_mean"])}%) and {label(gbdt)} ({gbdt["effective_size_kb"]:,.0f} KiB, {pct(gbdt["acc_mean"])}%) fall outside this range"""
     cal_head = f"""<caption class="sr">Calibration error and confidence gap, mean of {win["n_seeds"]} seeds</caption>
 <thead><tr><th scope="col">Smallest first</th><th scope="col" class="left">Calibration error, ECE (%)</th><th scope="col" class="left">Confidence gap (pp)</th></tr>
 <tr aria-hidden="true"><td></td><td><div class="m"><b></b>{strip("ece")}</div></td><td><div class="m"><b></b>{strip("signed_overconf")}</div></td></tr></thead>"""
-    cal_note = f"""Dots are the mean and bars the range over {win["n_seeds"]} seeds, on {ds["split_sizes"]["test"]:,} test jets. {label(logreg)} is a single run and off both scales."""
     time_head = f"""<caption class="sr">Single-thread CPU timing</caption>
 <thead><tr><th scope="col">Network (seed {timing["seed"]})</th><th scope="col" class="left">One jet, median (µs)</th><th scope="col" class="left">Batch of {base["batch_1024"]["batch_size"]:,}, median (ms)</th><th scope="col">One jet, p95 (µs)</th><th scope="col">Batch, p95 (ms)</th><th scope="col">Per jet (µs)</th><th scope="col">Jets per second</th><th scope="col">File (KiB)</th></tr></thead>"""
-    size_note = f"""Size counts nonzero weights and biases at the bit width they are stored in; for {label(gbdt)} it is the uncompressed file. Small numbers show the lowest and highest seed."""
-    type_note = f"""INT8 quantization after training raises gluon from {pct(ref["classwise_ece"]["g"]["mean"])}% to {pct(ptq["classwise_ece"]["g"]["mean"])}%."""
-    adds = """<p>The <a href="https://arxiv.org/abs/2603.26595">PQuantML paper</a> (sections 6.1–6.2, Table 2) tests the same dataset and 16-64-32-32-5 network for overall accuracy (76.9% unpruned, 75.9–76.3% pruned and quantized to 8 bits) and FPGA resources. It does not cover losses per jet type, background rejection at 50% signal efficiency, calibration, or ranges over seeds. Those are the subject here.</p>"""
-    sources = """<li>Dataset: <a href="https://api.openml.org/d/42468">OpenML 42468</a></li>
-<li>Reference network: Di Guglielmo et al. (2020), <em>Compressing deep neural networks on FPGAs to binary and ternary precision with HLS4ML</em>, <a href="https://arxiv.org/abs/2003.06308">arXiv:2003.06308</a></li>
-<li>PQuantML: Niemi et al. (2026), <em>PQuantML: A Tool for End-to-End Hardware-Aware Model Compression</em>, <a href="https://arxiv.org/abs/2603.26595">arXiv:2603.26595</a>, <a href="https://github.com/cern-nextgen/PQuantML">code</a></li>
-<li>Training exercise on the same data: <a href="https://hsf-training.github.io/deep-learning-intro-for-hep/20-main-project.html">HSF Training, Deep Learning Intro for HEP</a></li>
-"""
 
-    page = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#fcfcfc">
-<title>How small can a particle-jet classifier get? | jet-tagging-latency</title>
-<meta name="description" content="How small can a 5-class LHC particle-jet classifier get before accuracy drops, specific jet types suffer, or calibration degrades? 5-seed study using PyTorch and CERN PQuantML.">
-<link rel="icon" href="data:image/svg+xml,{icon}">
-<style>
-{css}</style>
-</head>
-<body id="top">
-<a class="btn skip" href="#main">Skip to the results</a>
-<nav class="nav" aria-label="Sections"><div class="wrap">
-<a class="brand" href="#top">jet-tagging-latency</a>
-<a href="#size">Size</a>
-<a href="#jets">Jets</a>
-<a href="#calibration">Calibration</a>
-<a href="#timing">Timing</a>
-<a href="#models">Models</a>
-<a href="#method">Method</a>
-<a class="repo" href="{REPO_URL}">GitHub</a>
-</div></nav>
-
-<header class="hero wrap">
-<div class="intro">
-<h1>How small can a particle-jet classifier get?</h1>
-<p class="lead">{lead}</p>
-<p class="actions"><a class="btn solid" href="{PDF_FILENAME}">Read the full guide (PDF)</a> <a class="btn" href="{REPO_URL}">Source on GitHub</a></p>
-<p class="meta">{len(models)} models, {win["n_seeds"]} random seeds, {ds["n_rows"]:,} simulated LHC jets</p>
-</div>
-<figure>
-<div class="bytes" style="--cols:154;--rows:114;--small-cols:25;--small-rows:21" aria-hidden="true"></div>
-<figcaption>{bytes_note}</figcaption>
-</figure>
-</header>
-
-<main id="main">
-<section id="size" class="wrap">
-<div class="head">
-<h2>{title["size"]}</h2>
-<div class="prose">
-{size_prose}
-</div>
-</div>
-<figure>
-<div class="lab">
-<div class="chart">
-{key}
-<div class="plot"><svg role="img" aria-label="Accuracy against effective size for {len(nets)} neural networks. Every value is in the table of all models.">{chart}</svg><div class="tip" aria-hidden="true"></div></div>
-</div>
-<div class="panel">
-<label for="picker">Follow one model</label>
-<select id="picker" disabled>{options}</select>
-{panels}</div>
-</div>
-<figcaption>{names} The model you follow is outlined wherever it appears in the tables below. {outside}; the <a href="assets/chart1_accuracy_vs_size.png">static figure</a> includes them.</figcaption>
-</figure>
-</section>
-
-<section id="jets" class="wrap">
-<div class="head">
-<h2>{title["jets"]}</h2>
-<div class="prose">
-{jets_prose}
-</div>
-</div>
-<figure class="jetfig">
-<fieldset class="seg"><legend class="sr">Measure</legend>
-<label><input class="sr" type="radio" name="measure" checked>Recall</label>
-<label><input class="sr" type="radio" name="measure" id="rejection">Background rejection</label>
-<div class="seg-on" aria-hidden="true"><span>Recall</span><span>Background rejection</span></div>
-</fieldset>
-{heat_recall}
-{heat_rejection}
-<figcaption>Change against the {label(ref)} reference, smallest model first. Red is a loss, blue is a gain. <a href="assets/chart2_loss_by_jet_type.png">Static figure</a>.</figcaption>
-</figure>
-<details><summary>What the five jet types are</summary><dl class="jets">{jet_types}</dl></details>
-<details><summary>Background rejection values and seed ranges</summary>
-{rejection_table}</details>
-</section>
-
-<section id="calibration" class="wrap">
-<div class="head">
-<h2>{title["calibration"]}</h2>
-<div class="prose">
-{cal_prose}
-</div>
-</div>
-<figure>
-<div class="scroll"><table class="cal">{cal_head}
-<tbody>
-{cal_rows}</tbody></table></div>
-<figcaption>{cal_note} <a href="assets/chart3_calibration_overconfidence.png">Static figure</a>.</figcaption>
-</figure>
-<details><summary>Calibration error by jet type</summary>
-<p class="note">Each column checks one jet type against all the others. {type_note}</p>
-{classwise_table}</details>
-</section>
-
-<section id="timing" class="wrap">
-<div class="head">
-<h2>{title["timing"]}</h2>
-<div class="prose">
-{time_prose}
-</div>
-</div>
-<figure>
-<div class="scroll" tabindex="0" role="region" aria-label="CPU timing"><table class="time">{time_head}
-<tbody>
-{time_rows}</tbody></table></div>
-<figcaption>{time_note}</figcaption>
-</figure>
-</section>
-
-<section id="models" class="wrap">
-<div class="head">
-<h2>All {len(models)} models</h2>
-<div class="prose">
-<p>{size_note} Select a heading to sort, or a row to follow that model.</p>
-</div>
-</div>
-<div class="scroll" tabindex="0" role="region" aria-label="All models"><table id="all-models"><caption class="sr">Size, accuracy and calibration of all {len(models)} models</caption>
-<thead><tr><th scope="col">Model</th>{model_heads}<th scope="col" class="left">Method</th></tr></thead>
-<tbody>
-{model_rows}</tbody></table></div>
-</section>
-
-<section id="method" class="wrap">
-<h2>Method</h2>
-<dl class="facts">
-<div><dt>Data</dt><dd><p>OpenML {ds["openml_data_id"]} (<code>{ds["dataset_name"]}</code>), verified byte for byte (252,046,372 bytes, MD5 <code>b0cade1d843feb6199c746918453c378</code>). Stratified 70/15/15 split of {split} jets with seed {ds["split_seed"]}; the row numbers are saved in <code>results/split_indices.npz</code>. The scaler is fitted on training rows only.</p>
-<p>{ds["n_features"]} features: {features}.</p></dd></div>
-<div><dt>Networks and baselines</dt><dd><p>64-32-32, 32-16-16 and 16-8-8 networks trained in PyTorch with Adam (learning rate 3e&#8209;3, cosine annealing, 40 epochs, batches of 1,024) and seeds 42–46. Gradient boosting uses the same seeds, with up to 200 rounds and 31 leaves per tree. Logistic regression uses L&#8209;BFGS and gives the same result every time, so it runs once.</p></dd></div>
-<div><dt>Compression</dt><dd><p>INT8 after training (PTQ): ONNX static quantization (QOperator), calibrated on {onnx_ptq["calibration_samples"]:,} training jets.</p>
-<p>Pruning: the smallest weights across the whole network are removed until 50, 75 or 90% are gone, each in three gradual steps with training in between (global L1).</p>
-<p>Quantization-aware training (QAT): CERN’s <code>pquant-ml==0.1.0</code>, fixed point per channel at 8, 6 and 4 bits with a signed 16-bit input, started from the full-precision weights and trained for 20 epochs. Every model was checked to use at most 2<sup>b</sup> levels.</p></dd></div>
-<div><dt>What this adds to PQuantML</dt><dd>{adds}</dd></div>
-<div><dt>Sources</dt><dd><ul>
-{sources}</ul></dd></div>
-<div><dt>Run it yourself</dt><dd><p><code>./scripts/run_all.sh</code> downloads the data, trains every model and writes every result.</p></dd></div>
-</dl>
-</section>
-</main>
-
-<footer><div class="wrap"><span>MIT License</span> <a href="{REPO_URL}">GitHub</a> <a href="{PDF_FILENAME}">Full guide (PDF)</a></div></footer>
-<script>
-{js}</script>
-</body>
-</html>
-"""
-
-    # The PDF guide: the same results in full, then the method.
+    # The PDF guide: every result, every method and the reasons, for someone who wants all of it.
     guide_css = (ROOT / "scripts" / "guide.css").read_text(encoding="utf-8")
     gaps = "".join(f"M{i} 0V114" for i in range(155)) + "".join(f"M0 {i}H154" for i in range(115))
+    seed_heads = "".join(f'<th scope="col">{s}</th>' for s in trained["seeds"])
+    jet_columns = "".join(f'<th scope="col">{JET_NAME[c]}</th>' for c in CLASSES)
+
+    def signed(v: float, digits: int = 2) -> str:
+        return fmt_signed(v, digits) if round(v, digits) else f"{0:.{digits}f}"
+
+    def plain(v: float, digits: int = 0) -> str:
+        return fmt_signed(v, digits).lstrip("+") if round(v, digits) else f"{0:.{digits}f}"
+
+    def shaded(v: float, top: float, text: str) -> str:
+        return f'<td class="d" style="background:{tint(v, top)}">{text}</td>'
+
+    order = "size steps jets labels calibration timing models types data networks compression bytes measures limits sources run".split()
+
+    def chapter(name: str) -> str:
+        return f'<a href="#{name}">chapter {order.index(name) + 1}</a>'
+
+    # What each step costs, seed by seed. LogReg has one run to set against all seeds.
+    def step(a: dict[str, Any], b: dict[str, Any]) -> list[float]:
+        before, after = per_seed(a, "overall_accuracy"), per_seed(b, "overall_accuracy")
+        return [(y - x) * 100 for x, y in zip(before, after * len(before) if len(after) == 1 else after)]
+
+    def average(values: list[float]) -> float:
+        return sum(values) / len(values)
+
+    q8, q6 = by_name["mlp_64_32_32_qat8"], by_name["mlp_64_32_32_qat6"]
+    mid, mid6 = by_name["mlp_32_16_16"], by_name["mlp_32_16_16_qat6"]
+    p50, p75 = by_name["mlp_64_32_32_pruned50"], by_name["mlp_64_32_32_pruned75"]
+    step_rows = ""
+    for heading, pairs in (
+        ("Fewer neurons", ((ref, mid), (mid, small), (small, logreg), (q8, strict), (strict, win))),
+        ("Fewer bits", ((ref, ptq), (ref, q8), (q8, q6), (q6, q4), (mid, strict), (strict, mid6), (small, win))),
+        ("Fewer weights", ((ref, p50), (p50, p75), (p75, p90))),
+    ):
+        step_rows += f'<tr class="group"><th scope="rowgroup" colspan="{4 + len(trained["seeds"])}">{heading}</th></tr>\n'
+        for a, b in pairs:
+            change = step(a, b)
+            step_rows += (
+                f'<tr><th scope="row">{label(a)} → {label(b)}</th><td>{size(a):,} → {size(b):,}</td>'
+                f'<td>{size(a) / size(b):.1f}×</td><td><b>{signed(average(change))}</b></td>'
+                + "".join(shaded(v, 2.5, signed(v)) for v in change)
+                + "</tr>\n"
+            )
+    retrained = [v for a, b in ((ref, q8), (mid, strict), (small, win)) for v in step(a, b)]
+    assert max(retrained) <= 0.005 and average(step(q8, strict)) > -0.5 > -2 > average(step(q8, q4))
+    n_test = ds["split_sizes"]["test"]
+    sampling = math.sqrt(ref["acc_mean"] * (1 - ref["acc_mean"]) / n_test) * 100
+
+    # Where the jets of each type end up
+    def confusion(m: dict[str, Any]) -> list[list[float]]:
+        tables = per_seed(m, "confusion_matrix")
+        return [[average([t[i][j] / sum(t[i]) * 100 for t in tables]) for j in range(5)] for i in range(5)]
+
+    matrices = ""
+    for m in models:
+        rows = ""
+        for i, row in enumerate(confusion(m)):
+            cells = "".join(
+                f'<td class="hit">{v:.1f}</td>' if i == j else shaded(-v, 20, f"{v:.1f}") for j, v in enumerate(row)
+            )
+            rows += f'<tr><th scope="row">{JET_NAME[CLASSES[i]]}</th>{cells}</tr>\n'
+        matrices += f"""<table class="matrix{" on" if m is win else ""}"><caption>{label(m)}</caption>
+<thead><tr><th></th>{jet_columns}</tr></thead><tbody>
+{rows}</tbody></table>
+"""
+
+    def top_mistakes(m: dict[str, Any]) -> list[int]:
+        return [max((j for j in range(5) if j != i), key=row.__getitem__) for i, row in enumerate(confusion(m))]
+
+    G, Q, T, W, Z = range(5)
+    assert all(top_mistakes(m) == [Q, G, G, Q, Q] for m in nets)
+    mixed = confusion(ref)
+    assert mixed[W][Z] < 2 and mixed[Z][W] < 7 and confusion(logreg)[W][Z] > 11 < confusion(logreg)[Z][W]
+    typical_mass = demo["median_mass"]
+    assert abs(typical_mass["w"]["q"] - typical_mass["q"]["q"]) < 1
+    light = [
+        sum(demo["spread"]["mass_mmdt 0-220"][c][:5]) / ds["class_counts"]["train"][c] * 100 for c in "wz"
+    ]  # share below 10 GeV
+
+    # Confidence minus accuracy in every bin and seed. Averages over seeds would hide it: they cancel.
+    shown_bins = range(3, 15)
+
+    def bins(m: dict[str, Any]) -> list[list[dict[str, float]]]:
+        return [c["bins"] for c in per_seed(m, "calibration_overall")]
+
+    bin_rows = ""
+    for m in (ref, win, q4, p90, logreg):
+        for s, run in enumerate(bins(m)):
+            assert not any(run[b]["count"] for b in range(3))
+            cells = ""
+            for b in shown_bins:
+                gap = (run[b]["avg_confidence"] - run[b]["avg_accuracy"]) * 100
+                text = signed(gap, 1)
+                cells += f'<td class="few">{text}</td>' if run[b]["count"] < 1000 else shaded(-gap, 5, text)
+            name = f'<th scope="rowgroup" rowspan="{m["n_seeds"]}">{label(m)}</th>' if s == 0 else ""
+            bin_rows += f'<tr{" class=first-of-model" if s == 0 else ""}>{name}<td>{trained["seeds"][s]}</td>{cells}</tr>\n'
+    edges = [f"{b * 100 / 15:.0f}" for b in range(16)]
+    bin_heads = "".join(f'<th scope="col">{edges[b]}–{edges[b + 1]}</th>' for b in shown_bins)
+    q4_sides = [sum(1 for b in shown_bins if r[b]["count"] >= 1000 and r[b]["avg_accuracy"] < r[b]["avg_confidence"]) for r in bins(q4)]
+    assert q4_sides[0] >= 10 and q4_sides[2] == 11 and q4_sides[4] <= 2  # seeds 42 and 44 too sure, 46 too modest
+
+    def widest(m: dict[str, Any], kind: str) -> float:
+        return max(abs(m[kind][c]["mean"]) for c in CLASSES) * 100
+
+    assert widest(ref, "signed_gap_pred") < 0.5 and all(m["signed_gap_true"]["z"]["mean"] > 0.09 for m in nets)
+    assert all(m["signed_gap_true"]["q"]["mean"] < -0.08 for m in nets)
+
+    # ECE added up by hand, for one network and seed
+    by_hand = bins(win)[0]
+    parts = [r["count"] / n_test * abs(r["avg_accuracy"] - r["avg_confidence"]) * 100 for r in by_hand]
+    assert math.isclose(sum(parts) / 100, per_seed(win, "calibration_overall")[0]["ece"], abs_tol=1e-9)
+    hand_rows = "".join(
+        f'<tr><th scope="row">{edges[b]}–{edges[b + 1]}%</th><td>{by_hand[b]["count"]:,}</td><td>{by_hand[b]["count"] / n_test * 100:.2f}</td>'
+        f'<td>{by_hand[b]["avg_confidence"] * 100:.2f}</td><td>{by_hand[b]["avg_accuracy"] * 100:.2f}</td>'
+        f'<td>{signed((by_hand[b]["avg_confidence"] - by_hand[b]["avg_accuracy"]) * 100)}</td><td>{parts[b]:.3f}</td></tr>\n'
+        for b in shown_bins
+    )
+
+    # What every model is, and the measures the other tables leave out
+    kind_rows = more_rows = ""
+    for m in models:
+        params = runs[m["name"]]["params"] if m is not gbdt else None
+        bits = {"onnx_ptq": 8, "qat": None, "qat_small": None}.get(m["family"], 32) or qat["models"][m["name"]]["bit_width"]
+        kind_rows += (
+            f'<tr {tag(m)}><th scope="row">{label(m)}</th><td class="left">{FAMILY_LABEL[m["family"]]}</td>'
+            + (
+                f'<td>{bits}</td><td>{params["total_weights"]:,}</td><td>{params["nonzero_weights"]:,}</td><td>{params["total_biases"]}</td>'
+                f'<td>{m["total_params"]:,}</td><td>{size(m):,}</td>'
+                if params
+                else f'<td class="left" colspan="4">trees with {gbdt["total_params"]:,} nodes, average of {gbdt["n_seeds"]} seeds</td><td>–</td><td>{size(m):,}</td>'
+            )
+            + "</tr>\n"
+        )
+        more_rows += (
+            f'<tr {tag(m)}><th scope="row">{label(m)}</th><td>{average(per_seed(m, "macro_f1")) * 100:.2f}</td>'
+            f'<td>{m["nll_mean"]:.4f}</td><td>{m["brier_mean"]:.4f}</td>'
+            + "".join(f'<td>{m["roc_auc"][c]["mean"]:.4f}</td>' for c in CLASSES)
+            + "</tr>\n"
+        )
+
+    def recall_cells(m: dict[str, Any]) -> str:
+        cells = ""
+        for c in CLASSES:
+            r = m["per_class_accuracy"][c]
+            span = "" if m["n_seeds"] == 1 else f' <small>{r["min"] * 100:.1f}–{r["max"] * 100:.1f}</small>'
+            cells += f'<td><b>{r["mean"] * 100:.2f}</b>{span}</td>'
+        return cells
+
+    recall_table = per_jet_table("Recall by jet type (%), mean and seed range", recall_cells)
     type_rows = "".join(
         f'<tr {tag(m)}><th scope="row">{label(m)}</th>'
         + "".join(f'<td>{pct(m["classwise_ece"][c]["mean"])}</td>' for c in CLASSES)
-        + "".join(f'<td>{fmt_signed(m["signed_gap_true"][c]["mean"] * 100, 1)}</td>' for c in CLASSES)
+        + "".join(f'<td>{signed(m[kind][c]["mean"] * 100, 1)}</td>' for kind in ("signed_gap_pred", "signed_gap_true") for c in CLASSES)
         + "</tr>\n"
         for m in models
     )
     counts = ds["class_counts"]
+    reject = {c: ref["bg_rejection_at_50"][c]["mean"] for c in CLASSES}
+    assert min(reject, key=reject.get) == "q" and max(reject, key=reject.get) == "z"
+    jet_facts = {
+        "q_rejection": reject["q"],
+        "z_rejection": reject["z"],
+        "w_loss": -recall(q4, "w"),
+        "z_loss": -rejection(q4, "z"),
+    }
     jet_rows = "".join(
         f'<tr><th scope="row">{jet_drawing(c)}{JET_NAME[c]}</th><td class="left">{CLASS_META[c]["prongs"]}</td>'
-        f'<td>{counts["total"][c]:,}</td><td>{counts["test"][c]:,}</td><td class="text">{CLASS_META[c]["physics"]}</td></tr>\n'
+        f'<td>{counts["total"][c]:,}</td><td>{counts["test"][c]:,}</td><td class="text">{CLASS_META[c]["physics"].format(**jet_facts)}</td></tr>\n'
         for c in CLASSES
     )
     feature_rows = "".join(
-        f'<tr><th scope="row"><code>{name}</code></th><td class="text">{FEATURES[name]}</td>'
+        f'<tr><td>{i}</td><th scope="row"><code>{name}</code></th><td class="text">{FEATURES[name]}</td>'
         f'<td>{f"{mean:.4f}".replace("-", "−")}</td><td>{scale:.4f}</td></tr>\n'
-        for name, mean, scale in zip(ds["feature_names"], ds["scaler_mean"], ds["scaler_scale"])
+        for i, (name, mean, scale) in enumerate(zip(ds["feature_names"], ds["scaler_mean"], ds["scaler_scale"]), 1)
     )
     net_rows = ""
     for m, layers in (
         (ref, (16, 64, 32, 32, 5)),
-        (by_name["mlp_32_16_16"], (16, 32, 16, 16, 5)),
+        (mid, (16, 32, 16, 16, 5)),
         (small, (16, 16, 8, 8, 5)),
         (logreg, (16, 5)),
     ):
         weights, biases = sum(a * b for a, b in zip(layers, layers[1:])), sum(layers[1:])
         assert weights + biases == m["total_params"]
+        by_layer = " + ".join(f"{(a + 1) * b:,}" for a, b in zip(layers, layers[1:]))
         net_rows += (
-            f'<tr><th scope="row">{label(m)}</th><td class="left">{" → ".join(map(str, layers))}</td><td>{weights:,}</td>'
+            f'<tr><th scope="row">{label(m)}</th><td class="left">{" → ".join(map(str, layers))}</td><td class="left">{by_layer}</td><td>{weights:,}</td>'
             f'<td>{biases}</td><td>{m["total_params"]:,}</td><td>{fmt_size(m["effective_size_kb"])}</td></tr>\n'
         )
     check_rows = ""
@@ -742,59 +656,184 @@ def build_html(
     assert probe["QDQ"] == probe["QOperator"]
     zeros = [f'{m["per_seed"][0]["prune_info"]["actual_weight_sparsity"] * 100:.2f}' for m in pruning["models"].values()]
 
+    # One neuron of the large network in every version, and the grid each version has to stay on
+    inputs_1_to_16 = "".join(f'<th scope="col">{i}</th>' for i in range(1, 17))
+    neuron_rows = ""
+    for m in (ref, ptq, q8, q6, q4, p50, p75, p90):
+        cell = demo["neuron"][m["name"]]
+        grid = f'{cell["step"]:.4f}'.rstrip("0") if "step" in cell else "–"
+        neuron_rows += (
+            f'<tr><th scope="row">{label(m)}</th><td>{grid}</td>'
+            + "".join(f'<td{"" if v else " class=none"}>{signed(v) if v else "·"}</td>' for v in cell["weights"])
+            + "</tr>\n"
+        )
+    assert [demo["neuron"][m["name"]]["step"] for m in (q8, q6, q4)] == [1 / 64, 1 / 16, 1 / 4]
+
+    # The smallest network, printed whole, and one jet worked through it
+    net, jet = demo["network"], demo["typical_w"]
+
+    def forward(inputs: list[int]) -> list[list[float]]:
+        """The scaled features, then what every layer makes of them."""
+        outputs = [[v / 2 ** net["input_fraction_bits"] for v in inputs]]
+        for i, layer in enumerate(net["layers"]):
+            sums = [
+                sum(w * x for w, x in zip(row, outputs[-1])) / 2**f + b / 2 ** layer["bias_fraction_bits"]
+                for row, f, b in zip(layer["weights"], layer["weight_fraction_bits"], layer["biases"])
+            ]
+            outputs.append(sums if i == 3 else [min(math.floor(max(v, 0) * 16 + 0.5), 255) / 16 for v in sums])
+        return outputs
+
+    outputs = forward(jet["inputs"][0])
+    scaled, scores = outputs[0], outputs[-1]
+    chances = [math.exp(v) / sum(map(math.exp, scores)) for v in scores]
+    assert all(abs(a - b) < 1e-4 for a, b in zip(chances, jet["small"][0])) and jet["types"] == "w"
+    assert sum(len(layer["biases"]) + sum(map(len, layer["weights"])) for layer in net["layers"]) == win_bytes
+    assert net["moved"] == 0  # "just as the trained network did"
+
+    # The same jet with one feature changed: where does the answer turn?
+    i_mass, i_count = ds["feature_names"].index("mass_mmdt"), ds["feature_names"].index("multiplicity")
+
+    def answer(i: int, value: float) -> str:
+        inputs = list(jet["inputs"][0])
+        inputs[i] = math.floor((value - ds["scaler_mean"][i]) / ds["scaler_scale"][i] * 2 ** net["input_fraction_bits"] + 0.5)
+        return CLASSES[max(range(5), key=forward(inputs)[-1].__getitem__)]
+
+    z_from = next(v / 10 for v in range(800, 950) if answer(i_mass, v / 10) != "w")
+    g_from = next(v for v in range(40, 110) if answer(i_count, v) != "w")
+    assert answer(i_mass, z_from) == "z" and answer(i_count, g_from) == "g"
+
+    first = net["layers"][0]
+    n0 = max(range(16), key=outputs[1].__getitem__)  # the neuron that reacts most to this jet
+    steps = [w / 2 ** first["weight_fraction_bits"][n0] * x for w, x in zip(first["weights"][n0], scaled)]
+    bias = first["biases"][n0] / 2 ** first["bias_fraction_bits"]
+    work_rows = "".join(
+        f'<tr><td>{i}</td><th scope="row"><code>{name}</code></th><td>{plain(x * sd + mean, 1 if sd > 5 else 4)}</td><td>{plain(x, 4)}</td>'
+        f'<td>{plain(w)}/{2 ** first["weight_fraction_bits"][n0]}</td><td>{plain(s, 4)}</td></tr>\n'
+        for i, (name, x, w, s, mean, sd) in enumerate(
+            zip(ds["feature_names"], scaled, first["weights"][n0], steps, ds["scaler_mean"], ds["scaler_scale"]), 1
+        )
+    )
+
+    def layer_table(number: int, name: str) -> str:
+        layer = net["layers"][number]
+        rows = "".join(
+            f'<tr><th scope="row">{JET_NAME[CLASSES[i]] if number == 3 else i + 1}</th>'
+            + "".join(f"<td>{plain(w)}</td>" for w in row)
+            + f"<td class=bias>{plain(b)}</td><td class=by>{2**f}</td></tr>\n"
+            for i, (row, b, f) in enumerate(zip(layer["weights"], layer["biases"], layer["weight_fraction_bits"]))
+        )
+        heads = "".join(f'<th scope="col">{i + 1}</th>' for i in range(len(layer["weights"][0])))
+        return f"""<table class="ints"><caption>{name}</caption><thead><tr><th></th>{heads}<th scope="col">bias</th><th scope="col">÷</th></tr></thead><tbody>
+{rows}</tbody></table>"""
+
+    def listed(values: list[float]) -> str:
+        return ", ".join(f"{v:g}".replace("-", "−") for v in values)
+
+    saved = 1 - tiny["single_jet"]["median_us"] / base["single_jet"]["median_us"]
+    assert 0 < saved < 0.15  # the size hardly matters for a single jet
+    fp_mid = runs_timed["mlp_32_16_16_fp32"]
+    mid_batch = base["batch_1024"]["median_ms"] / fp_mid["batch_1024"]["median_ms"]
+    passing = [1000 / m["bg_rejection_at_50"]["z"]["mean"] for m in (ref, q4)]
+
     # address, name, heading, text beside the heading, what follows across the page
     chapters = [
-        ("size", "Size", title["size"], size_prose, f"""<figure>
+        ("size", "Size", f'{fmt_ratio(win, ref_kb)} smaller costs {abs(win["delta_acc_vs_ref_pp"]):.2f} points of accuracy', f"""<p>The most accurate model is the 64-32-32 network at full precision, with {pct(ref["acc_mean"])}% in {ref_kb:.2f} KiB. Everything here is compared with it. The question is how small a model can get and stay within 1 percentage point (pp) of it, averaged over {win["n_seeds"]} seeds.</p>
+<p>The answer is <strong>{label(win)}</strong>: {pct(win["acc_mean"])}% in {win["effective_size_kb"]:.2f} KiB. That is an average. Its weakest seed reaches {pct(win["acc_min"])}% and misses the line at {pct(limit)}%. If every single seed has to clear it, the smallest is <strong>{label(strict)}</strong>: {pct(strict["acc_mean"])}% in {strict["effective_size_kb"]:.2f} KiB, {fmt_ratio(strict, ref_kb)} smaller than the best.</p>
+<p>Around 2.1 KiB, three approaches land side by side. The 16-8-8 network at full precision reaches {pct(small["acc_mean"])}%. The large network pruned by 90% reaches {pct(p90["acc_mean"])}%, and with 4-bit weights {pct(q4["acc_mean"])}%. The same bytes do more in a small network than in a large one that was squeezed hard.</p>""", f"""<figure>
 {key}
 <div class="plot"><svg role="img" aria-label="Accuracy against effective size for {len(nets)} neural networks. Every value is in the table of all models.">{chart}</svg></div>
-<figcaption>{names} The shaded band is within 1 pp of the best. {outside}.</figcaption>
+<figcaption>In the names, 16-8-8 is the size of each hidden layer, FP32 is full precision, QAT 8b was trained with 8-bit weights, and PTQ was quantized after training. Bars run from the lowest to the highest of {win["n_seeds"]} seeds. The shaded band is within 1 pp of the best. {label(logreg)} ({logreg["effective_size_kb"]:.2f} KiB, {pct(logreg["acc_mean"])}%) and {label(gbdt)} ({gbdt["effective_size_kb"]:,.0f} KiB, {pct(gbdt["acc_mean"])}%) fall outside this range.</figcaption>
 </figure>"""),
-        ("jets", "Jet types", title["jets"], jets_prose, f"""<figure>
+        ("steps", "Step by step", "Go to 8 bits, then halve the neurons, not the bits", f"""<p>Every model was trained with the same {win["n_seeds"]} seeds, and a compressed network starts from the full-precision one with its seed. So the cost of a step can be read seed by seed.</p>
+<p>Going from 32 to 8 bits during training costs between {-max(retrained):.2f} and {-min(retrained):.2f} points, depending on the network and the seed. After that the paths part. The 64-32-32 network with 8 bits takes {size(q8):,} bytes. With half as many neurons in every hidden layer it needs {size(strict):,} and loses {-average(step(q8, strict)):.2f} points. With 4 bits instead of 8 it needs {size(q4):,} and loses {-average(step(q8, q4)):.2f}.</p>
+<p>Rounding to 8 bits after training, without any more training, costs {-average(step(ref, ptq)):.2f} points. Half of the weights can go for {-average(step(ref, p50)):.2f}, but 90% cost {-average(step(ref, p90)):.2f}. Without hidden layers ({label(logreg)}) accuracy falls to {pct(logreg["acc_mean"])}%.</p>
+<p>The test jets are a sample too. With {n_test:,} of them, an accuracy near 77% has a standard error of {sampling:.2f} points. Differences between two networks are steadier than that, because both are tested on the same jets.</p>""", f"""<table class="steps"><caption>Change in accuracy with each step, in percentage points</caption>
+<thead><tr class="over"><th colspan="4"></th><th scope="colgroup" colspan="{len(trained["seeds"])}">Seed</th></tr>
+<tr><th scope="col">Step</th><th scope="col">Bytes</th><th scope="col">Smaller by</th><th scope="col">Mean</th>{seed_heads}</tr></thead>
+<tbody>
+{step_rows}</tbody></table>
+<p class="note">Steps compare finished models. The 4-bit network was not made from the 6-bit one: each starts from full precision.</p>"""),
+        ("jets", "Jet types", "Gluon and W jets lose the most recall, top and Z the most rejection", f"""<p>Recall is the share of one jet type that gets the right label. Averaged over the {len(compressed)} compressed networks, gluon falls the most ({fmt_signed(impact["g"]["mean_acc_delta_pp"])} pp), then W ({fmt_signed(impact["w"]["mean_acc_delta_pp"])} pp). The worst drops are {fmt_signed(impact["g"]["worst_acc_delta_pp"])} pp on gluon ({html.escape(by_name[impact["g"]["worst_acc_model"]]["label"])}) and {fmt_signed(impact["w"]["worst_acc_delta_pp"])} pp on W ({html.escape(by_name[impact["w"]["worst_acc_model"]]["label"])}).</p>
+<p>Background rejection is how many other jets it takes before one slips through, with the cut set to keep half of the real ones (1 / false-positive rate at 50% signal efficiency). Here top ({fmt_signed(impact["t"]["mean_bg_rej_delta_pct"], 1)}%) and Z ({fmt_signed(impact["z"]["mean_bg_rej_delta_pct"], 1)}%) lose the most. With 4-bit weights, Z falls from {impact["z"]["ref_bg_rej_50"]:.1f} to {q4["bg_rejection_at_50"]["z"]["mean"]:.1f}. The {win_bytes}-byte network pays here too: top falls from {impact["t"]["ref_bg_rej_50"]:.1f} to {win["bg_rejection_at_50"]["t"]["mean"]:.1f} ({fmt_signed(rejection(win, "t"), 1)}%).</p>
+<p>Rejection can halve while recall hardly moves, because it counts rare events. Of 1,000 other jets, the reference lets {passing[0]:.1f} pass as Z and the 4-bit network {passing[1]:.1f}. Two more in a thousand are more than twice as many false alarms.</p>
+<p>INT8 quantization after training looks harmless at {fmt_signed(ptq["delta_acc_vs_ref_pp"])} pp overall, but it moves the line between two jet types: gluon recall changes by {fmt_signed(recall(ptq, "g"))} pp and quark by {fmt_signed(recall(ptq, "q"))} pp.</p>""", f"""<figure>
 <div class="pair">{heat_recall}
 {heat_rejection}</div>
 <figcaption>Change against the {label(ref)} reference, smallest model first. Red is a loss, blue is a gain. The outlined row is {label(win)}, here and in the tables that follow.</figcaption>
 </figure>"""),
-        ("calibration", "Calibration", title["calibration"], cal_prose, f"""<figure>
+        ("labels", "Wrong labels", "W and Z jets are mostly mistaken for quark jets", f"""<p>Each row shows where the jets of one true type end up, in percent. The diagonal is recall.</p>
+<p>In every neural network, the most common wrong label on a W or Z jet is quark. With the reference that is {mixed[W][Q]:.1f}% of the W and {mixed[Z][Q]:.1f}% of the Z jets. Mixing up W and Z is rarer ({mixed[W][Z]:.1f}% and {mixed[Z][W]:.1f}%), although their masses are only 11 GeV apart.</p>
+<p>The mass shows why. The W jets that the reference calls quark have a median mass of {typical_mass["w"]["q"]} GeV instead of 80. For quark jets that it labels correctly the median is {typical_mass["q"]["q"]} (both seed {net["seed"]}). Most likely one of the two prongs is missing, outside the jet or removed by grooming, and the rest looks like a single quark. About {round(light[0])}% of the W and {round(light[1])}% of the Z jets have a mass below 10 GeV.</p>
+<p>Compression changes how often this happens, not what happens. For each jet type, the most common wrong label is the same in all {len(nets)} networks. {label(logreg)}, which has no hidden layers, is the only model that often mixes up W and Z.</p>""", f"""<figure><div class="matrices">
+{matrices}</div>
+<figcaption>Mean of {win["n_seeds"]} seeds, smallest model first; {label(logreg)} is a single run. The redder, the more jets of that type get that wrong label.</figcaption></figure>"""),
+        ("calibration", "Calibration", "Small networks stay well calibrated. Extreme compression breaks that.", f"""<p>Every label comes with a probability, the confidence. A model is well calibrated if it can be taken at its word: of all jets it labels with 80% confidence, 80% should be right. Calibration error (ECE) is the distance between the two, averaged over 15 confidence bins. The confidence gap gives the direction: above zero is overconfident, below is underconfident.</p>
+<p>{len(steady)} of the {len(compressed)} compressed networks average between {pct(min(m["ece_mean"] for m in steady))}% and {pct(max(m["ece_mean"] for m in steady))}%, against {pct(ref["ece_mean"])}% for the reference. With 4-bit weights ECE reaches {pct(q4["ece_mean"])}%, {q4["ece_mean"] / ref["ece_mean"]:.1f}× the reference, and the gap lands anywhere from {seeds(q4, "signed_overconf", True)} pp depending on the seed. Pruning by 90% reaches {pct(p90["ece_mean"])}% and is underconfident in every seed.</p>""", f"""<figure>
 <table class="cal">{cal_head}
 <tbody>
 {cal_rows}</tbody></table>
-<figcaption>{cal_note}</figcaption>
-</figure>"""),
-        ("timing", "Timing", title["timing"], time_prose, f"""<figure>
+<figcaption>Dots are the mean and bars the range over {win["n_seeds"]} seeds, on {n_test:,} test jets. {label(logreg)} is a single run and off both scales.</figcaption>
+</figure>
+<div class="row again"><h3>Bin by bin</h3><div><p>The table below opens up five models. Each cell is the confidence gap of the jets in one bin: above zero (red) the model claimed too much, below zero (blue) too little.</p>
+<p>With 4-bit weights the direction depends on the seed. Seeds 42 and 44 claim too much in nearly every bin, seed 46 too little. An average over seeds would cancel this out and look fine, so ECE is worked out per seed first and averaged afterwards.</p>
+<p>{label(logreg)} shows what bad calibration looks like. Where it claims about 50%, it is right {bins(logreg)[0][7]["avg_accuracy"] * 100:.0f}% of the time.</p></div></div>
+<table class="bins"><caption>Confidence gap (pp), by confidence bin (%) and seed</caption>
+<thead><tr><th scope="col">Model</th><th scope="col">Seed</th>{bin_heads}</tr></thead>
+<tbody>
+{bin_rows}</tbody></table>
+<p class="note">Bins with fewer than 1,000 jets are left grey, because chance alone moves them by several points.</p>
+<div class="row again"><h3>By jet type</h3><div><p>Grouped by the label it gives, the reference stays within {math.ceil(widest(ref, "signed_gap_pred") * 10) / 10:.1f} points for all five types. Grouped by what the jets really are, every network looks overconfident on Z (by {true_gap("z")[0]:.0f} to {true_gap("z")[-1]:.0f} points) and underconfident on quark (by {-true_gap("q")[-1]:.0f} to {-true_gap("q")[0]:.0f}).</p>
+<p>That is not a fault in the probabilities. It is the mix-up from {chapter("labels")}, seen from the other side. A Z jet that looks like a quark jet gets the label quark, and because such jets exist, a network has to stay cautious about every jet that looks like a quark. Both views for all models are in {chapter("types")}.</p></div></div>"""),
+        ("timing", "Timing", "On a CPU, the gain mostly shows in batches", f"""<p>One jet at a time, a call takes {tiny["single_jet"]["median_us"]:.0f} to {int8["single_jet"]["median_us"]:.0f} µs, and the size of the network hardly matters. 16-8-8 is {fmt_ratio(small, ref_kb)} smaller than the reference, but saves only {saved * 100:.0f}% of the time. Most of a call goes into handing the jet from Python to ONNX Runtime, starting each layer and handing the answer back. In a batch of {base["batch_1024"]["batch_size"]:,}, which pays for that only once, the reference needs {base["batch_1024"]["per_jet_median_us"]:.3f} µs per jet.</p>
+<p>For a single jet, INT8 is even {(int8_single - 1) * 100:.0f}% slower. Part of that is two extra steps in its file, one that turns the input into integers and one that turns the scores back.</p>
+<p>In batches the size does count. INT8 is {int8_batch:.2f}× faster, 32-16-16 is {mid_batch:.2f}× and 16-8-8 is {tiny_batch:.2f}×. That is less than the difference in size, because some of the work stays the same however small the layers get.</p>
+<p>These numbers stand in for the real hardware, they do not predict it. Level-1 trigger models at the LHC run on FPGAs (for example a Xilinx VU13P through hls4ml or da4ml) in about 36–105 ns, where fewer bits directly means fewer DSPs, lookup tables and flip-flops.</p>""", f"""<figure>
 <table class="time">{time_head}
 <tbody>
 {time_rows}</tbody></table>
-<figcaption>{time_note}</figcaption>
+<figcaption>ONNX Runtime {timing["onnxruntime_version"]} on one thread of an {timing["cpu_name"]}. {base["single_jet"]["warmup"]:,} warm-up and {base["single_jet"]["n_runs"]:,} timed single calls; {base["batch_1024"]["warmup"]:,} warm-up and {base["batch_1024"]["n_runs"]:,} timed batches. “Per jet” and “jets per second” come from the batches. p95 is the time that 95% of the calls stay under.</figcaption>
 </figure>"""),
-        ("models", "All models", "Size, accuracy and calibration in one table", f"<p>{size_note}</p>", f"""<table>
-<thead><tr><th scope="col">Model</th>{"".join(f'<th scope="col">{name}</th>' for name, _ in model_columns[:-1])}</tr></thead>
+        ("models", "All models", "Every model, with every overall measure", f"""<p>Size counts nonzero weights and biases at the bit width they are stored in; for {label(gbdt)} it is the uncompressed file. Small numbers show the lowest and highest seed.</p>
+<p>Macro F1 is the average F1 score of the five types. Log loss and Brier score punish wrong probabilities, so lower is better. AUC is the chance that a random jet of one type gets a higher probability for that type than a random other jet; 1 is perfect.</p>""", f"""<table><caption>Size, accuracy and calibration</caption>
+<thead><tr><th scope="col">Model</th>{"".join(f'<th scope="col">{name}</th>' for name in ("Size (KiB)", "Smaller by", "Accuracy (%)", "Change (pp)", "ECE (%)", "Gap (pp)"))}</tr></thead>
 <tbody>
-{guide_model_rows}</tbody></table>"""),
-        ("types", "By jet type", "Every model, one jet type at a time", f"""<p>Rejection comes with the lowest and highest of {win["n_seeds"]} seeds.</p>
-<p>The calibration error checks one jet type against all the others. {type_note} The gap looks only at jets that really are of one type: average confidence, minus the share of them that gets the right label.</p>""", f"""{rejection_table}
+{guide_model_rows}</tbody></table>
+<table><caption>What each model is</caption>
+<thead><tr><th scope="col">Model</th><th scope="col" class="left">Method</th><th scope="col">Bits</th><th scope="col">Weights</th><th scope="col">Not zero</th><th scope="col">Biases</th><th scope="col">Parameters</th><th scope="col">Bytes</th></tr></thead>
+<tbody>
+{kind_rows}</tbody></table>
+<table><caption>More measures, mean of {win["n_seeds"]} seeds</caption>
+<thead><tr class="over"><th colspan="4"></th><th scope="colgroup" colspan="5">AUC, one type against the rest</th></tr>
+<tr><th scope="col">Model</th><th scope="col">Macro F1 (%)</th><th scope="col">Log loss</th><th scope="col">Brier score</th>{jet_columns}</tr></thead>
+<tbody>
+{more_rows}</tbody></table>"""),
+        ("types", "By jet type", "Every model, one jet type at a time", f"""<p>Small numbers are the lowest and highest of {win["n_seeds"]} seeds. The calibration error checks one jet type against all the others; INT8 quantization after training raises gluon from {pct(ref["classwise_ece"]["g"]["mean"])}% to {pct(ptq["classwise_ece"]["g"]["mean"])}%.</p>
+<p>The gap is taken once by the label given and once by the true type. Why the two differ is explained in {chapter("calibration")}.</p>""", f"""{recall_table}
+{rejection_table}
 <table class="types"><caption>Calibration error and confidence gap by jet type</caption>
-<thead><tr class="over"><th></th><th scope="colgroup" colspan="5">Calibration error (%)</th><th scope="colgroup" colspan="5">Confidence gap by true type (pp)</th></tr>
-<tr><th scope="col">Model</th>{"".join(f'<th scope="col">{JET_NAME[c]}</th>' for c in CLASSES) * 2}</tr></thead>
+<thead><tr class="over"><th></th><th scope="colgroup" colspan="5">Calibration error (%)</th><th scope="colgroup" colspan="5">Gap by label (pp)</th><th scope="colgroup" colspan="5">Gap by true type (pp)</th></tr>
+<tr><th scope="col">Model</th>{jet_columns * 3}</tr></thead>
 <tbody>
 {type_rows}</tbody></table>"""),
         ("data", "Data", f'{ds["n_rows"]:,} simulated jets, {ds["n_features"]} numbers for each', f"""<p>At the LHC, bunches of protons cross every 25 nanoseconds. Only a small part of what happens can be stored, so ATLAS and CMS choose in two steps. The Level-1 trigger runs on custom electronics, mostly FPGAs, and has a few microseconds. The high-level trigger runs on a computer farm, takes the roughly 100,000 events a second that Level-1 lets through, and keeps on the order of 1,000.</p>
 <p>An FPGA has a fixed number of multipliers (DSPs), lookup tables and flip-flops, so the size of a network decides whether it fits at all.</p>
 <p>A jet is the narrow spray of particles that a quark, gluon, W, Z or top quark leaves behind when it is produced at high energy. Its mass and the number of prongs inside it hint at what started it.</p>
-<p>These jets come from OpenML {ds["openml_data_id"]} (<code>{ds["dataset_name"]}</code>): 252,046,372 bytes, MD5 <code>b0cade1d843feb6199c746918453c378</code>. A stratified split with seed {ds["split_seed"]} gives {ds["split_sizes"]["train"]:,} training, {ds["split_sizes"]["val"]:,} validation and {ds["split_sizes"]["test"]:,} test jets with the same mix of types. The row numbers are saved in <code>results/split_indices.npz</code>, so every model is tested on the same jets.</p>""", f"""<table class="jets"><caption>The five jet types</caption>
+<p>These jets are simulated: proton collisions at 13 TeV from MadGraph and Pythia, with jets of about 1 TeV in transverse momentum, built with the anti-k<sub>T</sub> algorithm (R = 0.8). They come from OpenML {ds["openml_data_id"]} (<code>{ds["dataset_name"]}</code>): 252,046,372 bytes, MD5 <code>b0cade1d843feb6199c746918453c378</code>.</p>
+<p>A stratified 70/15/15 split with seed {ds["split_seed"]} gives {ds["split_sizes"]["train"]:,} training, {ds["split_sizes"]["val"]:,} validation and {n_test:,} test jets with the same mix of types. The row numbers are saved in <code>results/split_indices.npz</code>, so every model is tested on the same jets.</p>""", f"""<table class="jets"><caption>The five jet types</caption>
 <thead><tr><th scope="col">Type</th><th scope="col" class="left">Prongs</th><th scope="col">Jets</th><th scope="col">Test jets</th><th scope="col" class="left">What sets it apart</th></tr></thead>
 <tbody>
 {jet_rows}</tbody></table>
-<table><caption>The {ds["n_features"]} features, with their mean and standard deviation on the training jets</caption>
-<thead><tr><th scope="col">Column</th><th scope="col" class="left">What it holds</th><th scope="col">Mean</th><th scope="col">Std. dev.</th></tr></thead>
+<table class="features"><caption>The {ds["n_features"]} features, with their mean and standard deviation on the training jets</caption>
+<thead><tr><th scope="col">No.</th><th scope="col" class="left">Column</th><th scope="col" class="left">What it holds</th><th scope="col">Mean</th><th scope="col">Std. dev.</th></tr></thead>
 <tbody>
 {feature_rows}</tbody></table>
-<p class="note">Every feature is shifted and scaled to mean 0 and standard deviation 1 with these numbers. <code>_mmdt</code> marks values computed after grooming, which strips soft radiation at wide angles (modified mass drop tagger). C, D, M and N are ratios of energy correlation functions; β sets how much angles count.</p>"""),
-        ("networks", "Networks", "Three sizes of one network, and two baselines", f"""<p>Each network has three hidden layers with ReLU and one output score (logit) per jet type. 64-32-32 is the published reference; the other two halve and quarter every hidden layer. Layer by layer, the reference has {" + ".join(f"{(a + 1) * b:,}" for a, b in ((16, 64), (64, 32), (32, 32), (32, 5)))} = {ref["total_params"]:,} weights and biases.</p>
-<p>Training uses Adam for 40 epochs with batches of 1,024 jets. The learning rate falls from 0.003 to 0.00001 along a cosine. After every epoch the loss is measured on the validation jets, and the best epoch is kept. The test jets play no part in training or in that choice. The seeds are 42 to 46.</p>
-<p>Gradient boosting ({label(gbdt)}, from scikit-learn) adds up to 200 rounds of trees with at most 31 leaves each, at a learning rate of 0.1 and over the same seeds. Logistic regression ({label(logreg)}) gives the same result every time, so it runs once.</p>""", f"""<table><caption>Weights and biases</caption>
-<thead><tr><th scope="col">Model</th><th scope="col" class="left">Inputs, hidden layers, outputs</th><th scope="col">Weights</th><th scope="col">Biases</th><th scope="col">Parameters</th><th scope="col">Size (KiB)</th></tr></thead>
+<p class="note">Every feature is shifted and scaled to mean 0 and standard deviation 1 with these numbers, which come from the training jets only. <code>_mmdt</code> marks values computed after grooming, which strips soft radiation at wide angles (modified mass drop tagger). C, D, M and N are ratios of energy correlation functions; β sets how much angles count.</p>"""),
+        ("networks", "Networks", "Three sizes of one network, and two baselines", f"""<p>A neuron multiplies each input by a weight, adds the results and a bias, and passes the sum on if it is above zero (ReLU). Each network here has three hidden layers of such neurons and one output score (logit) per jet type. Softmax turns the five scores into probabilities that add up to 1. 64-32-32 is the published reference; the other two halve and quarter every hidden layer.</p>
+<p>Training uses PyTorch and Adam for {trained["epochs"]} epochs with batches of {trained["batch_size"]:,} jets. The learning rate falls from {trained["lr"]} to 0.00001 along a cosine. After every epoch the loss is measured on the validation jets, and the best epoch is kept. The test jets play no part in training or in that choice. The seeds are 42 to 46.</p>
+<p>Gradient boosting ({label(gbdt)}, from scikit-learn) adds up to 200 rounds of trees with at most 31 leaves each, at a learning rate of 0.1 and over the same seeds. Logistic regression ({label(logreg)}, trained with L&#8209;BFGS) gives the same result every time, so it runs once.</p>""", f"""<table><caption>Weights and biases</caption>
+<thead><tr><th scope="col">Model</th><th scope="col" class="left">Inputs, hidden layers, outputs</th><th scope="col" class="left">Parameters by layer</th><th scope="col">Weights</th><th scope="col">Biases</th><th scope="col">Parameters</th><th scope="col">Size (KiB)</th></tr></thead>
 <tbody>
-{net_rows}<tr><th scope="row">{label(gbdt)}</th><td class="left">trees with {gbdt["total_params"]:,} nodes, average of {gbdt["n_seeds"]} seeds</td><td>–</td><td>–</td><td>–</td><td>{fmt_size(gbdt["effective_size_kb"])}</td></tr>
+{net_rows}<tr><th scope="row">{label(gbdt)}</th><td class="left" colspan="2">trees with {gbdt["total_params"]:,} nodes, average of {gbdt["n_seeds"]} seeds</td><td>–</td><td>–</td><td>–</td><td>{fmt_size(gbdt["effective_size_kb"])}</td></tr>
 </tbody></table>"""),
         ("compression", "Compression", "Three ways to shrink a trained network", """<p>Every compressed model starts from the trained network with the same seed, so a difference comes from the compression and not from a lucky start.</p>""", f"""<dl class="facts">
 <div><dt>INT8 after training (PTQ)</dt><dd><p>The network is exported to ONNX and has to match PyTorch to within 0.0001 on 1,024 jets. The largest difference was {parity:.6f}.</p>
@@ -809,8 +848,33 @@ def build_html(
 <thead><tr><th scope="col">Model</th><th scope="col">Allowed</th><th scope="col">Weights, most in one channel</th><th scope="col">ReLU outputs</th><th scope="col">ReLU bits, integer + fractional</th></tr></thead>
 <tbody>
 {check_rows}</tbody></table>
-<p class="note">With <i>b</i> bits, a channel may hold at most 2<sup><i>b</i></sup> different weights, and a ReLU layer may give at most 2<sup><i>b</i></sup> different values on 2,048 validation jets. A model that breaks this stops the run.</p>"""),
-        ("measures", "Measures", "What is measured, and how the code is tested", f"""<p>Every model goes through the same code, <code>src/metrics.py</code>, on the same {ds["split_sizes"]["test"]:,} test jets. A number is the mean of {win["n_seeds"]} seeds unless it says otherwise, and a range runs from the lowest seed to the highest.</p>""", f"""<dl class="facts">
+<p class="note">With <i>b</i> bits, a channel may hold at most 2<sup><i>b</i></sup> different weights, and a ReLU layer may give at most 2<sup><i>b</i></sup> different values on 2,048 validation jets. A model that breaks this stops the run.</p>
+<div class="row again"><h3>One neuron, eight ways</h3><div><p>A fixed-point number can only sit on a grid. With 8 bits, the neuron below has steps of 1/64, so its weights hardly move. With 6 bits the steps are 1/16. With 4 bits they are 1/4, and {demo["neuron"][q4["name"]]["weights"].count(0)} of its 16 weights end up at exactly zero.</p>
+<p>The ReLU outputs suffer as well. With 4 bits they have no fraction left, so a neuron can only pass on a whole number from 0 to 15.</p>
+<p>Pruning keeps the largest weights at full precision and drops the rest. At 90%, this neuron listens to little more than <code>c1_b2_mmdt</code> (4) and the mass (15).</p></div></div>
+<table class="neuron"><caption>The {len(demo["neuron"]["mlp_64_32_32"]["weights"])} weights of one first-layer neuron of 64-32-32 (seed {net["seed"]}); the columns are the features by number</caption>
+<thead><tr><th scope="col">Version</th><th scope="col">Step</th>{inputs_1_to_16}</tr></thead>
+<tbody>
+{neuron_rows}</tbody></table>
+<p class="note">A dot is a weight of exactly zero.</p>"""),
+        ("bytes", f"The {win_bytes} bytes", "The smallest network, printed whole", f"""<p>{label(win)} is small enough to print. These are the {win_bytes} numbers of seed {net["seed"]}: {sum(sum(map(len, layer["weights"])) for layer in net["layers"])} weights and {sum(len(layer["biases"]) for layer in net["layers"])} biases, each a whole number from −128 to 127, which is one byte.</p>
+<p>Each row is one neuron. Its real weights are these numbers divided by the one in the last column. That is the place of the binary point, which each neuron settled on in training. Biases are always divided by 64.</p>
+<p>The web page runs exactly these numbers. A check at export makes sure that they sort all {n_test:,} test jets just as the trained network did.</p>""", f"""{layer_table(0, "First hidden layer: 16 neurons, with one weight for each of the 16 features")}
+{layer_table(1, "Second hidden layer: 8 neurons, with one weight for each neuron before")}
+<div class="pair">{layer_table(2, "Third hidden layer: 8 neurons")}
+{layer_table(3, "Output: one score per jet type")}</div>
+<div class="row again"><h3>One jet, by hand</h3><div><p>Take a typical W jet from the test set, row {jet["rows"][0]:,} of the data. Each feature is shifted and scaled, then rounded to steps of 1/4,096. The table follows it into neuron {n0 + 1} of the first layer, the one that reacts most to this jet.</p>
+<p>The products add up to {plain(sum(steps), 4)}. With the bias of {plain(bias, 4)} that makes {plain(sum(steps) + bias, 4)}. It is above zero, so it is passed on, rounded to steps of 1/16: <b>{outputs[1][n0]:g}</b>.</p>
+<p>The answer can hang on a single feature. Raise only the mass, and at {z_from:.1f} GeV the answer turns from W to Z. Raise only the number of particles, and at {g_from} it turns from W to gluon.</p></div></div>
+<div class="beside"><table class="work"><thead><tr><th scope="col">No.</th><th scope="col" class="left">Feature</th><th scope="col">Value</th><th scope="col">Scaled</th><th scope="col">Weight</th><th scope="col">Product</th></tr></thead>
+<tbody>
+{work_rows}</tbody></table>
+<dl class="flow"><div><dt>First layer</dt><dd>{listed(outputs[1])}</dd></div>
+<div><dt>Second layer</dt><dd>{listed(outputs[2])}</dd></div>
+<div><dt>Third layer</dt><dd>{listed(outputs[3])}</dd></div>
+<div><dt>Scores</dt><dd>{"<br>".join(f"{JET_NAME[c]} {signed(v, 4)}" for c, v in zip(CLASSES, scores))}</dd></div>
+<div><dt>Probabilities</dt><dd>{"<br>".join(f"{'<b>' if c == 'w' else ''}{JET_NAME[c]} {v * 100:.2f}%{'</b>' if c == 'w' else ''}" for c, v in zip(CLASSES, chances))}</dd></div></dl></div>"""),
+        ("measures", "Measures", "What is measured, and how the code is tested", f"""<p>Every model goes through the same code, <code>src/metrics.py</code>, on the same {n_test:,} test jets. A number is the mean of {win["n_seeds"]} seeds unless it says otherwise, and a range runs from the lowest seed to the highest.</p>""", f"""<dl class="facts">
 <div><dt>Effective size</dt><dd><p>The bits of all weights that are not zero, plus the bits of all biases, in KiB (1,024 bytes). Where the remaining weights of a pruned network sit is not counted, so in practice those need somewhat more.</p></dd></div>
 <div><dt>Recall</dt><dd><p>Of all jets of one type, the share that gets the right label.</p></dd></div>
 <div><dt>Background rejection</dt><dd><p>For one jet type, the cut on its probability is set so that half of its jets pass. Rejection is 1 divided by the share of all other jets that pass too. Half the rejection means twice as many false alarms.</p></dd></div>
@@ -818,8 +882,13 @@ def build_html(
 <p>ECE = Σ<sub><i>b</i></sub> (<i>n<sub>b</sub></i> / <i>N</i>) · | accuracy<sub><i>b</i></sub> − confidence<sub><i>b</i></sub> |</p>
 <p>By jet type, it compares the probability of that type with whether the jet really is one, over all test jets.</p></dd></div>
 <div><dt>Confidence gap</dt><dd><p>Average confidence minus accuracy. Above zero is overconfident, below is underconfident.</p></dd></div>
-<div><dt>Also saved</dt><dd><p>Macro F1, log-likelihood, Brier score, ROC AUC and confusion matrices of every seed, in <code>results/</code>.</p></dd></div>
 </dl>
+<table><caption>ECE added up by hand: {label(win)}, seed {trained["seeds"][0]}</caption>
+<thead><tr><th scope="col">Confidence</th><th scope="col">Jets</th><th scope="col">Share (%)</th><th scope="col">Average confidence (%)</th><th scope="col">Accuracy (%)</th><th scope="col">Gap (pp)</th><th scope="col">Share × distance</th></tr></thead>
+<tbody>
+{hand_rows}</tbody>
+<tfoot><tr><th scope="row">All bins</th><td>{n_test:,}</td><td>100.00</td><td colspan="3"></td><td>{sum(parts):.3f}</td></tr></tfoot></table>
+<p class="note">The last column adds up to the calibration error, {sum(parts):.2f}%. The three bins below 20% are empty: the largest of five probabilities is never smaller than that.</p>
 <table><caption>The nine tests</caption>
 <thead><tr><th scope="col">Test</th><th scope="col" class="left">Passes when</th></tr></thead>
 <tbody>
@@ -833,8 +902,22 @@ def build_html(
 <tr><th scope="row">Several seeds</th><td class="text">mean, median, lowest, highest and standard deviation over two runs are right</td></tr>
 <tr><th scope="row">Data split</th><td class="text">no jet is in two parts, sizes and type shares are right, and scaled training data have mean 0 and standard deviation 1</td></tr>
 </tbody></table>"""),
-        ("sources", "Earlier work", "What was done before, and what this adds", adds, f"""<dl class="facts"><div><dt>Sources</dt><dd><ul>
-{sources}</ul></dd></div></dl>"""),
+        ("limits", "Limits", "What these results cannot tell", """<p>The comparisons in this guide are fair to each other: same jets, same split, same seeds, same code. How far they carry beyond that is a different question.</p>""", f"""<dl class="facts">
+<div><dt>Simulated jets</dt><dd><p>Nothing here was recorded by a real detector. Accuracy on real collisions would differ, and so could the ranking of models that lie close together.</p></dd></div>
+<div><dt>One dataset, one split</dt><dd><p>All five seeds use the same training and test jets. The seed changes how a network starts and in which order it sees the jets. So the ranges show the luck of training, not the luck of the data.</p></dd></div>
+<div><dt>The winner was picked on the test jets</dt><dd><p>Which network is the smallest within one point was read off the test results, not decided beforehand. {label(win)} clears that line by {(win["acc_mean"] - limit) * 100:.2f} points, less than the standard error of {sampling:.2f}, so it is a close call. {label(strict)} is not: it clears the line in every seed, by {(strict["acc_min"] - limit) * 100:.2f} points or more.</p></dd></div>
+<div><dt>Compressed networks trained longer</dt><dd><p>They start from a network that has already had {trained["epochs"]} epochs and get {pruning["stage_epochs"] * 2 + pruning["final_epochs"]} (pruning) or {qat["epochs"]} (QAT) more. Part of what they lose may be made up by that. INT8 after training gets none.</p></dd></div>
+<div><dt>Size is a count of bits</dt><dd><p>It leaves out where the remaining weights of a pruned network sit, where the binary point of each neuron is, the {2 * len(ds["feature_names"])} numbers that scale the features, and the program around them. On an FPGA the first two become wiring.</p></dd></div>
+<div><dt>Nothing ran on an FPGA</dt><dd><p>There is no measured latency or resource use for the hardware that Level-1 triggers use. The CPU times only show how the networks compare on one laptop processor.</p></dd></div>
+</dl>"""),
+        ("sources", "Earlier work", "What was done before, and what this adds", """<p>The <a href="https://arxiv.org/abs/2603.26595">PQuantML paper</a> (sections 6.1–6.2, Table 2) tests the same dataset and 16-64-32-32-5 network for overall accuracy (76.9% unpruned, 75.9–76.3% pruned and quantized to 8 bits) and FPGA resources. It does not cover losses per jet type, background rejection at 50% signal efficiency, calibration, or ranges over seeds. Those are the subject here.</p>""", """<dl class="facts"><div><dt>Data</dt><dd><ul>
+<li>M. Pierini, J. Duarte, N. Tran and M. Freytsis (2020), <em>HLS4ML LHC Jet dataset (150 particles)</em>, <a href="https://doi.org/10.5281/zenodo.3602260">doi:10.5281/zenodo.3602260</a>, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The 16 features used here are <a href="https://api.openml.org/d/42468">OpenML 42468</a>.</li>
+<li>How such jets are simulated, and the choice of features: Duarte et al. (2018), <em>Fast inference of deep neural networks in FPGAs for particle physics</em>, <a href="https://arxiv.org/abs/1804.06913">arXiv:1804.06913</a></li></ul></dd></div>
+<div><dt>Networks and tools</dt><dd><ul>
+<li>Reference network: Di Guglielmo et al. (2020), <em>Compressing deep neural networks on FPGAs to binary and ternary precision with HLS4ML</em>, <a href="https://arxiv.org/abs/2003.06308">arXiv:2003.06308</a></li>
+<li>PQuantML: Niemi et al. (2026), <em>PQuantML: A Tool for End-to-End Hardware-Aware Model Compression</em>, <a href="https://arxiv.org/abs/2603.26595">arXiv:2603.26595</a>, <a href="https://github.com/cern-nextgen/PQuantML">code</a></li>
+<li>Training exercise on the same data: <a href="https://hsf-training.github.io/deep-learning-intro-for-hep/20-main-project.html">HSF Training, Deep Learning Intro for HEP</a></li>
+</ul></dd></div></dl>"""),
         ("run", "Run it yourself", "One command rebuilds every result", f"""<pre>git clone {REPO_URL}.git
 cd jet-tagging-latency
 ./scripts/run_all.sh</pre>
@@ -847,15 +930,17 @@ cd jet-tagging-latency
 <tr><th scope="row"><code>python -m src.compress</code></th><td class="text">Runs INT8 quantization, pruning and QAT</td><td class="text"><code>onnx_ptq.json</code>, <code>pruning.json</code>, <code>qat.json</code></td></tr>
 <tr><th scope="row"><code>python -m src.timing</code></th><td class="text">Times four networks on one CPU thread</td><td class="text"><code>timing.json</code></td></tr>
 <tr><th scope="row"><code>python -m src.plots</code></th><td class="text">Brings everything together, draws three charts</td><td class="text"><code>summary.json</code>, <code>chart1</code> to <code>chart3</code></td></tr>
+<tr><th scope="row"><code>python -m src.demo</code></th><td class="text">Exports the smallest network and sample jets for the web page</td><td class="text"><code>demo.json</code></td></tr>
 <tr><th scope="row"><code>python scripts/build_docs.py</code></th><td class="text">Writes the web page and the source of this guide (not run by the script)</td><td class="text"><code>docs/</code>, <code>build/guide.html</code></td></tr>
 </tbody></table>
 <p class="note">Files without a folder are in <code>results/</code>. Trained models go to <code>models/</code>. <code>src/models.py</code> holds the networks and the size count, <code>src/metrics.py</code> every measure. The code is under the MIT License.</p>"""),
     ]
+    assert [c[0] for c in chapters] == order
     contents = sections = ""
     for i, (key_, name, heading, text, rest) in enumerate(chapters, 1):
         text = re.sub(r"\d+(?:-\d+)+|Level-1|flip-flops", r'<span class="keep">\g<0></span>', text)
         contents += f'<li><a href="#{key_}"><b><i>{i}</i>{name}</b><span>{heading}</span></a></li>\n'
-        sections += f"""<section id="{key_}"{' class="on-same-page"' if key_ in ('models', 'networks', 'run') else ''}>
+        sections += f"""<section id="{key_}"{' class="on-same-page"' if key_ in ('types', 'networks', 'bytes', 'limits', 'run') else ''}>
 <div class="head"><div><p class="no">{i}&ensp;{name}</p><h2>{heading}</h2></div>
 <div>{text}</div></div>
 {rest}
@@ -874,8 +959,8 @@ cd jet-tagging-latency
 <p class="brand"><b>jet-tagging-latency</b> <a href="{SITE_URL}">{SITE_URL.removeprefix("https://").rstrip("/")}</a></p>
 <h1>How small can a <span class="keep">particle-jet</span> classifier get?</h1>
 <div class="row"><p class="side">{len(models)} models<br>{win["n_seeds"]} random seeds<br>{ds["n_rows"]:,} simulated LHC jets</p>
-<p class="lead">{lead}</p></div>
-<figure class="row"><figcaption>{bytes_note}</figcaption>
+<p class="lead">A {win_bytes}-byte network stays within one percentage point of a model {fmt_ratio(win, ref_kb)} its size. How it gets small matters: the large network cut to 4-bit weights is still four times bigger than that, yet less accurate, worse on all five jet types, and twice as badly calibrated.</p></div>
+<figure class="row"><figcaption>One square per byte. Grey is the best model, {ref_bytes:,} bytes. Orange is the smallest one within a point of it, {win_bytes} bytes.</figcaption>
 <svg class="bytes" viewBox="0 0 154 114" role="img" aria-label="{ref_bytes:,} grey squares with {win_bytes} orange ones in the corner"><path class="all" d="M0 0H154V114H0z"/><path class="few" d="M0 0H25V21H0z"/><path class="gaps" d="{gaps}"/></svg></figure>
 <nav aria-label="Contents"><ol class="contents">
 {contents}</ol></nav>
@@ -900,6 +985,386 @@ cd jet-tagging-latency
         """A number never wraps away from its unit."""
         return re.sub(r"(?<=\d) (?=(?:KiB|pp|µs|ns|bits|GeV)\b)", "\u00a0", text)
 
+    # The page: one figure to play with per finding. What every figure needs travels along as JSON.
+    def recipe(m: dict[str, Any]) -> tuple[str, str, str]:
+        """The three choices that make a network: neurons, bits, weights removed."""
+        if m is logreg:
+            return "none", "32", "0"
+        neurons = "-".join(m["name"].split("_")[1:4])
+        bits = "late" if m is ptq else str(qat["models"][m["name"]]["bit_width"]) if m["name"] in qat["models"] else "32"
+        return neurons, bits, f"{m['weight_sparsity'] * 100:.0f}"
+
+    def plain_name(m: dict[str, Any]) -> str:
+        neurons, bits, removed = recipe(m)
+        if neurons == "none":
+            return "No hidden layers"
+        if removed != "0":
+            return f"{neurons}, {removed}% removed"
+        return f"{neurons}, 8 bits afterwards" if bits == "late" else f"{neurons}, {bits} bits"
+
+    def thousand(shares: list[float]) -> list[int]:
+        """Percentages as whole jets that add up to 1,000."""
+        whole = [math.floor(v * 10) for v in shares]
+        by_rest = sorted(range(5), key=lambda i: whole[i] - shares[i] * 10)
+        for i in by_rest[: 1000 - sum(whole)]:
+            whole[i] += 1
+        return whole
+
+    def rectangle(n: int) -> tuple[int, int, int]:
+        """Columns, full rows and leftover squares; a full rectangle about as wide as the big one if there is one."""
+        exact = [c for c in range(1, 155) if n % c == 0 and 1.1 < c * c / n < 1.65]
+        columns = min(exact, key=lambda c: abs(c * c / n - 154 / 114)) if exact else round(math.sqrt(n * 154 / 114))
+        return columns, n // columns, n % columns
+
+    shown_models = [m for m in models if m is not gbdt]
+    recipes = {recipe(m) for m in shown_models}
+    assert len(recipes) == len(shown_models) == 14
+    best_by_size, record = [], 0.0
+    for m in shown_models:  # smallest first; keep each one that beats everything smaller
+        if m["acc_mean"] > record:
+            best_by_size.insert(0, m)
+            record = m["acc_mean"]
+    assert best_by_size[0] is ref and best_by_size[-2] is win and best_by_size[-1] is logreg
+
+    page_data = {
+        "best": ref["name"],
+        "start": win["name"],
+        "models": {
+            m["name"]: {
+                "name": plain_name(m),
+                "group": GROUP[m["family"]],
+                "recipe": recipe(m),
+                "bytes": size(m),
+                "right": round(m["acc_mean"] * 100, 2),
+                "cost": round(-m["delta_acc_vs_ref_pp"], 2),
+                "ece": round(m["ece_mean"] * 100, 2),
+                "labels": [thousand(row) for row in confusion(m)],
+                "alarms": [round(10000 / m["bg_rejection_at_50"][c]["mean"]) for c in CLASSES],
+                # confidence and accuracy in the bins above 27%; the one below holds too few jets to say anything
+                "bins": [
+                    [[round(run[b]["avg_confidence"] * 100, 2), round(run[b]["avg_accuracy"] * 100, 2)] for b in range(4, 15)]
+                    for run in bins(m)
+                ],
+            }
+            for m in shown_models
+        },
+        "squares": [[m["name"], *rectangle(size(m))] for m in best_by_size],
+        "network": net,
+        "jets": {key: demo["jets"][key] for key in ("types", "inputs", "large")},
+        "typical": jet["inputs"][0],
+        "scale": {key: [i, ds["scaler_mean"][i], ds["scaler_scale"][i]] for key, i in (("mass", i_mass), ("count", i_count))},
+        "neuron": demo["neuron"],
+        "kept": demo["kept"],
+        "seeds": trained["seeds"],
+        "timing": [
+            {
+                "model": m["name"],
+                "one": runs_timed[key]["single_jet"]["median_us"],
+                "batch": runs_timed[key]["batch_1024"]["median_ms"] * 1000,
+                "shared": runs_timed[key]["batch_1024"]["per_jet_median_us"],
+            }
+            for key, m in (
+                ("mlp_64_32_32_fp32", ref),
+                ("mlp_64_32_32_int8", ptq),
+                ("mlp_32_16_16_fp32", mid),
+                ("mlp_16_8_8_fp32", small),
+            )
+        ],
+    }
+
+    # The page says these in words.
+    assert all(sum(row) == 1000 for m in page_data["models"].values() for row in m["labels"])
+    assert min(retrained) > -0.2 and size(win) < size(strict) < size(q4) and strict["acc_mean"] > win["acc_mean"] > q4["acc_mean"]
+    assert ref["bg_rejection_at_50"]["z"]["mean"] > 2 * q4["bg_rejection_at_50"]["z"]["mean"]
+    assert max(m["ece_mean"] for m in shown_models if size(m) < size(q4) and m is not logreg) < 0.006
+    assert q4["signed_overconf_min"] < -0.01 and q4["signed_overconf_max"] > 0.01 and logreg["ece_mean"] > 5 * q4["ece_mean"]
+    assert [t["batch"] for t in page_data["timing"]] == sorted((t["batch"] for t in page_data["timing"]), reverse=True)
+    hills = [demo["spread"][key] for key in ("mass_mmdt 0-220", "multiplicity 0-132")]
+    by_hills = 0  # how far the two hills alone get you
+    for row, true in zip(demo["jets"]["inputs"], demo["jets"]["types"]):
+        mass, count = (row[i] / 4096 * ds["scaler_scale"][i] + ds["scaler_mean"][i] for i in (i_mass, i_count))
+        likely = {c: hills[0][c][min(int(mass / 2), 109)] * hills[1][c][min(int(count / 4), 32)] for c in CLASSES}
+        by_hills += max(likely, key=likely.__getitem__) == true
+    assert 0.64 < by_hills / len(demo["jets"]["types"]) < 0.69  # "two out of three"
+
+    def hill(counts: list[int], total: int, top: float, root: bool = False) -> str:
+        """An area chart, 100 high, one unit per bin."""
+        heights = [n / total / top for n in counts]
+        points = "".join(f"L{i + 0.5} {100 - (math.sqrt(v) if root else v) * 100:.1f}" for i, v in enumerate(heights))
+        return f"M0.5 100{points}V100z"
+
+    def tops(spread: dict[str, list[int]]) -> float:
+        return max(max(spread[c]) / counts["train"][c] for c in CLASSES)
+
+    rows = ""
+    for c in CLASSES:
+        pictures = "".join(
+            f'<svg class="hill" viewBox="0 0 {len(h[c])} 100" preserveAspectRatio="none" aria-hidden="true">'
+            f'<path d="{hill(h[c], counts["train"][c], tops(h), root=True)}"/><line class="here" y2="100"/></svg>'
+            for h in hills
+        )
+        rows += f'<button type="button" class="guess" value="{c}">{jet_drawing(c)}<span>{JET_NAME[c]}<small></small></span>{pictures}</button>\n'
+
+    def answers(large: bool) -> str:
+        bars = "<i></i><i></i>" if large else "<i></i>"
+        return "".join(f'<li><span>{JET_NAME[c]}</span><span class="say-bar">{bars}</span><b></b></li>' for c in CLASSES)
+
+    def dial(name: str, text: str, key_: str, other: str, low: int, high: int, by: str, value: str) -> str:
+        spread = demo["spread"][key_]
+        shapes = "".join(
+            f'<path class="{kind}" d="{hill(spread[c], counts["train"][c], tops(spread))}"/>' for c, kind in (("w", "first"), (other, "second"))
+        )
+        return f"""<div class="dial"><label for="{name}">{text} <output id="{name}-value" for="{name}">{value}</output></label>
+<svg class="hills" viewBox="0 0 {len(spread["w"])} 100" preserveAspectRatio="none" aria-hidden="true">{shapes}</svg>
+<input type="range" id="{name}" min="{low}" max="{high}" step="{by}" value="{value}">
+<p class="ends"><span>{low}</span><span class="legend"><i class="first"></i>W jets <i class="second"></i>{JET_NAME[other]} jets</span><span>{high}</span></p></div>"""
+
+    here = [jet["inputs"][0][i] / 4096 * ds["scaler_scale"][i] + ds["scaler_mean"][i] for i in (i_mass, i_count)]
+
+    def chips(name: str, legend: str, options: list[tuple[str, str]], chosen: str) -> str:
+        return f'<fieldset class="chips" id="{name}"><legend>{legend}</legend>' + "".join(
+            f'<label class="chip"><input class="sr" type="radio" name="{name}" value="{value}"{" checked" if value == chosen else ""}><span>{text}</span></label>'
+            for value, text in options
+        ) + "</fieldset>"
+
+    def switch(m: dict[str, Any], text: str, more: str = "") -> str:
+        return f'<button type="button" class="set" data-model="{m["name"]}"{more}>{text}</button>'
+
+    model_options = "".join(
+        f'<option value="{m["name"]}"{" selected" if m is win else ""}>{plain_name(m)}</option>' for m in reversed(shown_models)
+    )
+    start_neurons, start_bits, start_removed = recipe(win)
+    lanes = "".join(
+        f'<li class="{page_data["models"][t["model"]]["group"]}"><span>{page_data["models"][t["model"]]["name"]}</span><span class="track"><i></i><i class="shared"></i></span><b></b></li>'
+        for t in page_data["timing"]
+    )
+    contents_links = "".join(
+        f'<li><a href="{PDF_FILENAME}#nameddest={key_}"><i>{i}</i><span><b>{name}</b> {heading}</span></a></li>\n'
+        for i, (key_, name, heading, _, _) in enumerate(chapters, 1)
+    )
+
+    def more(*names: str) -> str:
+        links = [f'<a href="{PDF_FILENAME}#nameddest={name}">chapter {order.index(name) + 1}</a>' for name in names]
+        return f'<p class="note">In the guide: {" and ".join(links)}.</p>'
+
+    css = (ROOT / "scripts" / "page.css").read_text(encoding="utf-8")
+    js = (ROOT / "scripts" / "page.js").read_text(encoding="utf-8")
+    icon = quote(jet_drawing("t").replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#171717" stroke-width="2"'))
+
+    page = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fcfcfc">
+<title>How small can a particle-jet classifier get? | jet-tagging-latency</title>
+<meta name="description" content="Sort particle jets against a {win_bytes}-byte neural network, shrink it yourself and see what breaks: accuracy, single jet types, confidence, speed. {len(models)} models, {win["n_seeds"]} seeds.">
+<link rel="icon" href="data:image/svg+xml,{icon}">
+<style>
+{css}</style>
+</head>
+<body id="top">
+<a class="btn skip" href="#main">Skip to the figures</a>
+<nav class="nav" aria-label="Sections"><div class="wrap">
+<a class="brand" href="#top">jet-tagging-latency</a>
+<a href="#play">Play</a>
+<a href="#shrink">Shrink</a>
+<a href="#types">Jet types</a>
+<a href="#trust">Trust</a>
+<a href="#speed">Speed</a>
+<a href="{PDF_FILENAME}">Guide<span class="wide"> (PDF)</span></a>
+<a class="repo" href="{REPO_URL}">GitHub</a>
+</div></nav>
+
+<header class="hero wrap">
+<div class="intro">
+<h1>How small can a particle-jet classifier get?</h1>
+<p class="lead">Detectors at the LHC have a few microseconds to decide which collisions to keep, so a network that helps them has to be tiny. This one tells what kind of particle started a jet, a spray of particles. Shrink it and see what it costs.</p>
+<p class="actions"><a class="btn solid" href="{PDF_FILENAME}">Read the full guide (PDF)</a> <a class="btn" href="{REPO_URL}">Source on GitHub</a></p>
+<p class="meta">{len(models)} models, {win["n_seeds"]} random seeds, {ds["n_rows"]:,} simulated LHC jets</p>
+<noscript><p class="meta">The figures on this page need JavaScript. All results are also in the <a href="{PDF_FILENAME}">guide</a>.</p></noscript>
+</div>
+<figure class="squeeze">
+<div class="bytes" aria-hidden="true"><i id="square" class="fp"></i></div>
+<p class="read"><b id="square-bytes">{ref_bytes:,} bytes</b><b id="square-right">{pct(ref["acc_mean"])}% right</b><span id="square-what">64, 32 and 32 neurons, 32 bits per weight</span></p>
+<label for="squeeze">Squeeze it</label>
+<input type="range" id="squeeze" min="0" max="{len(best_by_size) - 1}" step="1" value="0">
+<figcaption>One square per byte. Grey is the most accurate network, {ref_bytes:,} bytes.</figcaption>
+</figure>
+</header>
+
+<main id="main">
+<section id="play" class="wrap">
+<div class="head">
+<h2>You against {win_bytes} bytes</h2>
+<div class="prose">
+<p>Which particle started this jet: a gluon, a light quark, a top quark, a W or a Z? You see two of the {ds["n_features"]} numbers that describe it. The hills show how common each value is for each type, so look where the line crosses a tall one. Two out of three right is a very good score.</p>
+<p>Then the {win_bytes}-byte network takes its turn with all {ds["n_features"]} numbers. It runs here, in your browser.</p>
+</div>
+</div>
+<figure class="card game">
+<div class="rows">
+<p class="rows-head"><span>Mass <b id="jet-mass"></b></span><span>Particles <b id="jet-count"></b></span></p>
+{rows}</div>
+<div class="mind">
+<p class="rows-head"><span>{ds["n_features"]} numbers in</span><span class="legend"><i class="qt"></i>{win_bytes} bytes <i class="fp"></i>{ref_bytes:,} bytes</span></p>
+<canvas id="mind" aria-hidden="true"></canvas>
+<ul class="say" id="say">{answers(True)}</ul>
+</div>
+<div class="foot">
+<p id="verdict" aria-live="polite">Pick the type you think it is.</p>
+<dl class="score"><div><dt>You</dt><dd id="score-you">0</dd></div><div><dt>{win_bytes} bytes</dt><dd id="score-small">0</dd></div><div><dt>{ref_bytes:,} bytes</dt><dd id="score-large">0</dd></div></dl>
+<button type="button" class="btn solid" id="next">Next jet</button>
+</div>
+</figure>
+<p class="note">{len(demo["jets"]["types"])} jets drawn at random from the test set. On all {n_test:,} test jets, the small network gets {pct(win["acc_mean"])}% right and the large one {pct(ref["acc_mean"])}% (mean of {win["n_seeds"]} seeds; here you play seed {net["seed"]}). Heights are square roots, so that low hills stay visible.</p>
+
+<div class="head again">
+<h3>Where a W ends and a Z begins</h3>
+<p>This is a typical W jet. Change one number and watch the network change its mind. The other {ds["n_features"] - 1} stay as they are.</p>
+</div>
+<figure class="card dials">
+{dial("mass", "Mass (GeV)", "mass_mmdt 75-95", "z", 75, 95, "0.1", f"{here[0]:.1f}")}
+{dial("count", "Particles", "multiplicity 10-110", "g", 10, 110, "1", f"{here[1]:.0f}")}
+<div class="now"><p id="now"></p>
+<ul class="say" id="say-dials">{answers(False)}</ul></div>
+</figure>
+{more("bytes", "data")}
+</section>
+
+<section id="shrink" class="wrap">
+<div class="head">
+<h2>Three ways to make it smaller</h2>
+<div class="prose">
+<p>Take fewer neurons, spend fewer bits on each weight (quantization), or remove weights (pruning). Every network you can pick here was really built and tested.</p>
+<p>Going down to 8 bits costs almost nothing. After that, halving the neurons beats halving the bits: {switch(strict, "32-16-16 with 8 bits", ' data-show=".map"')} is smaller and more accurate than {switch(q4, "64-32-32 with 4 bits", ' data-show=".map"')}.</p>
+</div>
+</div>
+<figure class="card lab">
+<div class="controls">
+{chips("neurons", "Neurons in the hidden layers", [(v, v.capitalize()) for v in ("64-32-32", "32-16-16", "16-8-8", "none")], start_neurons)}
+{chips("bits", "Bits per weight", [("32", "32"), ("8", "8"), ("6", "6"), ("4", "4"), ("late", "8, rounded afterwards")], start_bits)}
+{chips("removed", "Weights removed", [("0", "None"), ("50", "50%"), ("75", "75%"), ("90", "90%")], start_removed)}
+<p id="snap" class="note" aria-live="polite"></p>
+</div>
+<p class="read" aria-live="polite"><b id="lab-bytes"></b><b id="lab-right"></b><span id="lab-cost"></span></p>
+<div class="wires"><canvas id="wires" aria-hidden="true"></canvas></div>
+<div class="neuron">
+<p class="title">One neuron up close</p>
+<div class="weights"><span id="weight-top"></span><span>0</span><span id="weight-low"></span>
+<svg id="weights" viewBox="0 -2.1 16 4.2" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+<p class="note" id="weights-note"></p>
+</div>
+<div class="map">
+{key}
+<div class="plot"><svg role="img" aria-label="Accuracy against size for {len(nets)} neural networks. The choices above go through the same networks.">{axes}{network_dots(plain_name, "")}</svg><div class="spot" aria-hidden="true"><i id="spot"></i></div><div class="tip" aria-hidden="true"></div></div>
+</div>
+</figure>
+{more("steps", "compression")}
+</section>
+
+<section id="types" class="wrap">
+<div class="head">
+<h2>Who pays for it?</h2>
+<div class="prose">
+<p>One number for accuracy hides a lot. Pick a jet type and a network, and follow {1000:,} jets of that type to the labels they get.</p>
+<p>The dots turn it around: of 10,000 other jets, how many slip through as that type? For Z, {switch(q4, "going down to 4 bits", ' data-type="z" data-show=".alarms"')} more than doubles that number.</p>
+</div>
+</div>
+<figure class="card who">
+<div class="bar">
+{chips("type", "Jet type", [(c, f"{jet_drawing(c)}{JET_NAME[c]}") for c in CLASSES], "w")}
+<p class="pick"><label for="types-model">Network</label> <select id="types-model" class="model">{model_options}</select></p>
+</div>
+<div class="flow">
+<p class="title" id="flow-title"></p>
+<ul>{"".join(f"<li>{JET_NAME[c]}</li>" for c in CLASSES)}</ul>
+<canvas id="flow" aria-hidden="true"></canvas>
+<ul id="flow-counts">{"<li></li>" * 5}</ul>
+<p class="note" id="flow-note" aria-live="polite"></p>
+</div>
+<div class="alarms">
+<p class="title" id="alarm-title"></p>
+<canvas id="alarms" aria-hidden="true"></canvas>
+<p class="note" id="alarm-note" aria-live="polite"></p>
+</div>
+</figure>
+{more("jets", "labels")}
+</section>
+
+<section id="trust" class="wrap">
+<div class="head">
+<h2>Does it know when it is guessing?</h2>
+<div class="prose">
+<p>Every answer comes with a confidence. When a network says 80%, it should be right 80% of the time. The small networks keep to that.</p>
+<p>Now take {switch(q4, "4 bits")} and go through the seeds. Each one is the same recipe with another random start, and it ends up too sure or too modest. {switch(logreg, "No hidden layers")} shows what broken looks like.</p>
+</div>
+</div>
+<figure class="card trust">
+<div class="bar">
+{chips("seed", "Random seed", [(str(i), str(v)) for i, v in enumerate(trained["seeds"])], "0")}
+<p class="pick"><label for="trust-model">Network</label> <select id="trust-model" class="model">{model_options}</select></p>
+</div>
+<div class="claims">
+<label for="confidence">Jets it is <output id="confidence-value" for="confidence"></output> sure about</label>
+<input type="range" id="confidence" min="0" max="10" step="1" value="3">
+<div class="hundred" id="hundred" aria-hidden="true">{"<i></i>" * 100}<b id="claim"></b></div>
+<p class="note" id="claims-note"></p>
+</div>
+<div class="gaps">
+<p class="title">Too sure or too modest, at every level of confidence</p>
+<div class="gap-plot"><span id="gap-top"></span><span>0</span><span id="gap-low"></span>
+<svg id="gaps" viewBox="0 -1 11 2" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+<p class="ends"><span>less sure</span><span>very sure</span></p>
+<p class="note" id="gaps-note"></p>
+</div>
+</figure>
+{more("calibration", "measures")}
+</section>
+
+<section id="speed" class="wrap">
+<div class="head">
+<h2>Is smaller also faster?</h2>
+<div class="prose">
+<p>One jet at a time, barely. On a laptop processor most of the time goes into making the call. With many jets per call, small wins.</p>
+<p>The LHC experiments run such networks on FPGAs, chips wired for the task, in well under a microsecond. Nothing here ran on one.</p>
+</div>
+</div>
+<figure class="card race">
+<div class="bar">
+{chips("load", "Jets per call", [("one", "One"), ("batch", f'{base["batch_1024"]["batch_size"]:,}')], "one")}
+<button type="button" class="btn" id="again">Run again</button>
+</div>
+<ul id="lanes">{lanes}</ul>
+<p class="note" id="race-note"></p>
+</figure>
+{more("timing")}
+</section>
+
+<section id="guide" class="wrap">
+<div class="head">
+<h2>Everything else is in the guide</h2>
+<div class="prose">
+<p>Every table, how it was all done, what these results cannot tell, and the {win_bytes} bytes printed in full.</p>
+<p><a class="btn solid" href="{PDF_FILENAME}">Read the full guide (PDF)</a></p>
+</div>
+</div>
+<ol class="contents">
+{contents_links}</ol>
+</section>
+</main>
+
+<footer><div class="wrap">
+<p>Data: <a href="https://doi.org/10.5281/zenodo.3602260">HLS4ML LHC Jet dataset</a> by M. Pierini, J. Duarte, N. Tran and M. Freytsis (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), from <a href="https://api.openml.org/d/42468">OpenML 42468</a>. Quantized training: <a href="https://github.com/cern-nextgen/PQuantML">PQuantML</a> from CERN.</p>
+<p>Code: <a href="{REPO_URL}">GitHub</a>, MIT License.</p>
+</div></footer>
+<script type="application/json" id="data">{json.dumps(page_data, separators=(",", ":"))}</script>
+<script>
+{js}</script>
+</body>
+</html>
+"""
+
     return glued(page), glued(guide), chart_file
 
 
@@ -910,27 +1375,20 @@ def main() -> None:
     onnx_ptq = load_json("onnx_ptq.json")
     qat = load_json("qat.json")
     pruning = load_json("pruning.json")
+    trained = load_json("baselines_and_mlps.json")
+    demo = load_json("demo.json")
 
     DOCS.mkdir(parents=True, exist_ok=True)
     ASSETS.mkdir(parents=True, exist_ok=True)
     SCRATCH_GUIDE.parent.mkdir(parents=True, exist_ok=True)
 
-    # Copy charts into docs/assets/ for GitHub Pages
-    for fname in (
-        "chart1_accuracy_vs_size.png",
-        "chart2_loss_by_jet_type.png",
-        "chart3_calibration_overconfidence.png",
-    ):
-        shutil.copy2(RESULTS / fname, ASSETS / fname)
-
     # Disable Jekyll on GitHub Pages
     (DOCS / ".nojekyll").write_text("", encoding="utf-8")
 
-    page, guide, chart = build_html(summary, timing, ds, onnx_ptq, qat, pruning)
+    page, guide, chart = build_html(summary, timing, ds, onnx_ptq, qat, pruning, trained, demo)
     for path, text in ((DOCS / "index.html", page), (SCRATCH_GUIDE, guide), (ASSETS / "accuracy-vs-size.svg", chart)):
         path.write_text(text, encoding="utf-8")
         print(f"[build_docs] Wrote {path} ({path.stat().st_size:,} bytes)")
-    print(f"[build_docs] Copied 3 charts to {ASSETS} and wrote docs/.nojekyll")
 
 
 if __name__ == "__main__":

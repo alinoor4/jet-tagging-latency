@@ -32,22 +32,25 @@ fi
 
 echo "[run_all] Using Python: $PYTHON"
 
-echo "[run_all] 1/6 Running unit tests..."
+echo "[run_all] 1/7 Running unit tests..."
 "$PYTHON" -m pytest -v
 
-echo "[run_all] 2/6 Preparing OpenML 42468 Parquet cache & stratified splits..."
+echo "[run_all] 2/7 Preparing OpenML 42468 Parquet cache & stratified splits..."
 "$PYTHON" -m src.data
 
-echo "[run_all] 3/6 Training baselines (LogReg, HistGBDT) and 3 MLPs across 5 seeds..."
+echo "[run_all] 3/7 Training baselines (LogReg, HistGBDT) and 3 MLPs across 5 seeds..."
 "$PYTHON" -m src.train
 
-echo "[run_all] 4/6 Running ONNX PTQ, iterative pruning (50/75/90%), and QAT (8/6/4-bit)..."
+echo "[run_all] 4/7 Running ONNX PTQ, iterative pruning (50/75/90%), and QAT (8/6/4-bit)..."
 "$PYTHON" -m src.compress
 
-echo "[run_all] 5/6 Running single-thread CPU timing benchmarks..."
+echo "[run_all] 5/7 Running single-thread CPU timing benchmarks..."
 "$PYTHON" -m src.timing
 
-echo "[run_all] 6/6 Building summary JSON and publication charts..."
+echo "[run_all] 6/7 Building summary JSON and publication charts..."
 "$PYTHON" -m src.plots
+
+echo "[run_all] 7/7 Exporting the smallest network for the web page..."
+"$PYTHON" -m src.demo
 
 echo "[run_all] Done! Results written to results/*.json and results/*.png"

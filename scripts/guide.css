@@ -54,7 +54,7 @@ h1 { font-size: 38pt; line-height: 1.04; letter-spacing: -0.032em; }
 .side { font-size: 8.5pt; line-height: 1.6; color: var(--ink-3); }
 div.row { align-items: first baseline; }
 .row figcaption { margin-top: -0.8mm; }
-.bytes { display: block; width: 100%; }
+.bytes { display: block; width: 98mm; }
 .bytes .all { fill: #dadada; }
 .bytes .few { fill: var(--qt); }
 .bytes .gaps { fill: none; stroke: #fff; stroke-width: 0.25; }
@@ -66,13 +66,13 @@ div.row { align-items: first baseline; }
 /* Sections */
 
 section { break-before: page; }
-section.on-same-page { break-before: auto; margin-top: 13mm; }
+section.on-same-page { break-before: auto; margin-top: 12mm; }
 .head { margin-bottom: 7mm; break-inside: avoid; break-after: avoid; }
 .no { margin-bottom: 1mm; font-size: 8.5pt; color: var(--ink-3); }
 h2 { font-size: 15.5pt; line-height: 1.18; letter-spacing: -0.018em; }
 figure { break-inside: avoid; }
 figcaption, .note { margin-top: 3mm; max-width: 140mm; }
-section > * + figure, section > * + table, section > * + .scroll, section > * + dl { margin-top: 7mm; }
+section > * + figure, section > * + table, section > * + .scroll, section > * + dl, section > * + .pair { margin-top: 7mm; }
 .facts > div { padding-block: 2.5mm; border-top: 0.5pt solid var(--line); break-inside: avoid; }
 
 /* Tables */
@@ -85,7 +85,9 @@ th { color: var(--ink); font-weight: 600; }
 tbody th { font-weight: 400; }
 thead th { border-bottom-color: var(--ink); color: var(--ink-3); font-weight: 400; vertical-align: bottom; }
 .over th { border: 0; text-align: center; }
-.types tr:not(.over) > :nth-child(7) { padding-left: 7mm; }
+.types { font-size: 7.5pt; }
+.types th, .types td { padding-inline: 0.7mm; }
+.types tr:not(.over) > :nth-child(5n + 7) { padding-left: 4mm; }
 th:first-child, .left { text-align: left; }
 .text { text-align: left; white-space: normal; }
 tbody tr:last-child > * { border-bottom: 0; }
@@ -117,7 +119,7 @@ svg text { font-size: 12px; fill: var(--ink-3); }
 
 /* Per jet type */
 
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; align-items: start; }
 .heat { table-layout: fixed; border-spacing: 0.4mm; }
 .heat caption { display: none; } /* its first cell says the same */
 .heat th, .heat td { padding: 1.2mm 0; border: 0; text-align: center; }
@@ -162,3 +164,49 @@ svg text { font-size: 12px; fill: var(--ink-3); }
 /* Code */
 
 pre { margin: 0; padding: 3mm 4mm; border-radius: 1.5mm; background: var(--fill); color: var(--ink); font: 8.25pt/1.6 Consolas, ui-monospace, monospace; }
+
+/* Second heading inside a chapter: the same two columns again */
+
+h3 { margin: 0; font-size: 9.5pt; line-height: 1.5; }
+.again { margin-top: 9mm; break-inside: avoid; break-after: avoid; }
+
+/* Steps, confidence bins and the other shaded tables */
+
+.group th { padding-top: 4mm; border-bottom-color: var(--edge); font-weight: 600; }
+tbody tr.group:first-child th { padding-top: 1.6mm; }
+.steps .d, .bins .d, .bins .few { padding-inline: 0; border-color: #fff; border-right: 0.5pt solid #fff; text-align: center; color: var(--ink); }
+.steps .d { width: 13mm; }
+.steps thead tr:last-child th:nth-child(n + 5), .bins thead th:nth-child(n + 3) { text-align: center; }
+.bins .few { color: var(--ink-3); }
+.bins .d, .bins .few { width: 10mm; }
+.bins tbody th { vertical-align: top; }
+.bins .first-of-model > * { border-top: 0.5pt solid var(--edge); }
+
+/* Where the jets end up */
+
+.matrices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm 7mm; }
+.matrix { table-layout: fixed; border-spacing: 0.3mm; font-size: 7pt; line-height: 1.25; }
+.matrix caption { padding: 0 0 0.6mm 0.6mm; font-size: 8pt; font-weight: 400; }
+.matrix.on caption { font-weight: 600; }
+.matrix th, .matrix td { padding: 0.25mm 0; border: 0; text-align: center; }
+.matrix th:first-child { width: 9mm; padding-left: 0.6mm; text-align: left; font-weight: 400; }
+.matrix td { border-radius: 0.6mm; color: var(--ink); }
+.matrix .hit { font-weight: 600; background: var(--fill); }
+
+/* The smallest network, printed */
+
+.ints { font-size: 7pt; }
+.ints th, .ints td { padding: 0.3mm 0.9mm; }
+.ints th:first-child { width: 11mm; }
+.ints .bias { padding-left: 3mm; }
+.ints .by { color: var(--ink-3); }
+.features td, .features th { padding-block: 0.75mm; }
+:is(.features, .work) :is(td:first-child, tbody th) { text-align: left; }
+.neuron { font-size: 6.75pt; }
+.neuron th, .neuron td { padding-inline: 0.7mm; }
+.neuron .none { color: #b5b5b5; }
+.beside { display: grid; grid-template-columns: 104mm 1fr; gap: 9mm; margin-top: 7mm; }
+.flow { font-size: 8pt; font-variant-numeric: tabular-nums; }
+.flow dt { margin-bottom: 0.4mm; }
+.flow div + div { margin-top: 3mm; }
+tfoot > tr > * { border-top: 0.5pt solid var(--ink); border-bottom: 0; color: var(--ink); font-weight: 600; }
