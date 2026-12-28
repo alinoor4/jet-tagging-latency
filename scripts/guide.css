@@ -1,0 +1,164 @@
+/* The PDF guide: A4, a narrow column for headings, a wide one for text, figures and tables across both.
+   Colour belongs to the data, as on the page. build_docs.py also puts this into the README's chart. */
+
+@page {
+  size: A4;
+  margin: 18mm 19mm 20mm; /* plus 1mm of padding below: Edge cuts letters off at this edge, like the tail of a j */
+  @bottom-left { content: "How small can a particle-jet classifier get?"; padding-left: 1mm; font: 7.5pt "Segoe UI", sans-serif; color: #6b6b6b; }
+  @bottom-right { content: counter(page) " / " counter(pages); padding-right: 1mm; font: 7.5pt "Segoe UI", sans-serif; color: #6b6b6b; }
+}
+@page :first {
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
+
+:root {
+  --surface: #fff;
+  --fill: #f3f3f3;
+  --ink: #171717;
+  --ink-2: #3a3a3a;
+  --ink-3: #6b6b6b;
+  --line: #e2e2e2;
+  --edge: #cfcfcf;
+  --fp: #2272d8;
+  --qt: #e05a10;
+  --pr: #0a9a78;
+  --bl: #858585;
+  color: var(--ink-2);
+  font: 9.5pt/1.5 "Segoe UI", system-ui, sans-serif;
+  print-color-adjust: exact;
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+body, h1, h2, p, figure, dl, dd, ol, ul { margin: 0; padding: 0; }
+body { padding-inline: 1mm; }
+ol, ul { list-style: none; }
+h1, h2, h3, dt, b, strong { color: var(--ink); font-weight: 600; }
+h1, h2 { text-wrap: balance; }
+p, li, figcaption { text-wrap: pretty; }
+p + p, li + li { margin-top: 2mm; }
+pre + p { margin-top: 4mm; }
+sub, sup { line-height: 0; }
+.keep { white-space: nowrap; }
+code { font-family: Consolas, ui-monospace, monospace; font-size: 0.93em; line-height: 0; white-space: nowrap; }
+a { color: inherit; text-decoration-color: var(--edge); text-underline-offset: 2px; }
+small, figcaption, .note { font-size: 7.75pt; line-height: 1.45; color: var(--ink-3); }
+
+/* First page */
+
+.first { display: flex; flex-direction: column; justify-content: space-between; height: 258mm; }
+.row, .head, .contents a, .facts > div { display: grid; grid-template-columns: 50mm 112mm; column-gap: 8mm; }
+.brand { display: flex; justify-content: space-between; font-size: 8.5pt; color: var(--ink-3); }
+h1 { font-size: 38pt; line-height: 1.04; letter-spacing: -0.032em; }
+.lead { font-size: 12pt; line-height: 1.5; }
+.side { font-size: 8.5pt; line-height: 1.6; color: var(--ink-3); }
+div.row { align-items: first baseline; }
+.row figcaption { margin-top: -0.8mm; }
+.bytes { display: block; width: 100%; }
+.bytes .all { fill: #dadada; }
+.bytes .few { fill: var(--qt); }
+.bytes .gaps { fill: none; stroke: #fff; stroke-width: 0.25; }
+.contents { font-size: 9pt; }
+.contents li { margin: 0; border-top: 0.5pt solid var(--line); }
+.contents a { padding-block: 0.6mm; text-decoration: none; }
+.contents i { display: inline-block; width: 7mm; color: var(--ink-3); font-style: normal; font-weight: 400; }
+
+/* Sections */
+
+section { break-before: page; }
+section.on-same-page { break-before: auto; margin-top: 13mm; }
+.head { margin-bottom: 7mm; break-inside: avoid; break-after: avoid; }
+.no { margin-bottom: 1mm; font-size: 8.5pt; color: var(--ink-3); }
+h2 { font-size: 15.5pt; line-height: 1.18; letter-spacing: -0.018em; }
+figure { break-inside: avoid; }
+figcaption, .note { margin-top: 3mm; max-width: 140mm; }
+section > * + figure, section > * + table, section > * + .scroll, section > * + dl { margin-top: 7mm; }
+.facts > div { padding-block: 2.5mm; border-top: 0.5pt solid var(--line); break-inside: avoid; }
+
+/* Tables */
+
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 8pt; line-height: 1.4; font-variant-numeric: tabular-nums; break-inside: avoid; }
+caption { padding-bottom: 2mm; color: var(--ink); font-size: 8.5pt; font-weight: 600; text-align: left; }
+th, td { padding: 0.88mm 1.5mm; border-bottom: 0.5pt solid var(--line); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { padding-left: 1.5mm; }
+th { color: var(--ink); font-weight: 600; }
+tbody th { font-weight: 400; }
+thead th { border-bottom-color: var(--ink); color: var(--ink-3); font-weight: 400; vertical-align: bottom; }
+.over th { border: 0; text-align: center; }
+.types tr:not(.over) > :nth-child(7) { padding-left: 7mm; }
+th:first-child, .left { text-align: left; }
+.text { text-align: left; white-space: normal; }
+tbody tr:last-child > * { border-bottom: 0; }
+td b { font-weight: 600; }
+tr.on { outline: 1pt solid var(--ink); outline-offset: -1pt; border-radius: 1mm; }
+tr.on th { font-weight: 600; }
+tbody:has(> tr.on:first-child)::before { content: ""; display: block; height: 1mm; } /* keeps the outline off the header line */
+
+/* Accuracy against size: drawn for the page at 660 px and up, so scaled down as one piece */
+
+.key { display: flex; gap: 5mm; font-size: 8pt; }
+.key li { display: flex; align-items: center; gap: 1.6mm; margin: 0; }
+.key li::before { content: ""; width: 2.2mm; height: 2.2mm; border-radius: 50%; background: var(--c); }
+.fp { --c: var(--fp); }
+.qt { --c: var(--qt); }
+.pr { --c: var(--pr); }
+.bl { --c: var(--bl); }
+.plot svg { display: block; zoom: 0.85; width: calc(100% - 44px); height: 150mm; margin: 42px 0 58px 36px; overflow: visible; }
+svg text { font-size: 12px; fill: var(--ink-3); }
+.grid { stroke: var(--line); }
+.zone { fill: var(--fill); }
+.limit { stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.range { stroke: var(--c); stroke-width: 2; stroke-linecap: round; opacity: 0.45; }
+.dot { fill: var(--c); stroke: var(--surface); stroke-width: 2; }
+.ring { display: none; fill: none; stroke: var(--ink); stroke-width: 2; }
+.on .ring { display: block; }
+.pt text { font-size: 12.5px; font-weight: 500; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.pt.on text { fill: var(--ink); font-weight: 650; }
+
+/* Per jet type */
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+.heat { table-layout: fixed; border-spacing: 0.4mm; }
+.heat caption { display: none; } /* its first cell says the same */
+.heat th, .heat td { padding: 1.2mm 0; border: 0; text-align: center; }
+.heat th:first-child { width: 32mm; padding-left: 1mm; text-align: left; }
+.heat thead th:not(:first-child) { color: var(--ink); }
+.heat .d { border-radius: 0.8mm; color: var(--ink); }
+.heat .plain > * { color: var(--ink-3); }
+.heat tfoot > tr > * { color: var(--ink); font-weight: 600; }
+.jet { display: block; width: 8mm; height: 8mm; margin: 0 auto 1mm; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.jets { table-layout: fixed; }
+.jets th:nth-child(1) { width: 23mm; }
+.jets th:nth-child(2) { width: 37mm; }
+.jets th:nth-child(3), .jets th:nth-child(4) { width: 16mm; }
+.jets .jet { display: inline-block; margin: 0 2mm 0 0; vertical-align: middle; }
+.jets td { padding-block: 1.6mm; }
+
+/* Calibration */
+
+.cal { table-layout: fixed; }
+.cal th:first-child { width: 30mm; }
+.cal .m { display: flex; align-items: center; gap: 3mm; }
+.cal .m b { flex: none; width: 3em; text-align: right; font-weight: 400; }
+.cal td, .cal thead th { padding-block: 0; }
+.cal thead tr:first-child th { border: 0; }
+.cal thead td { border-bottom-color: var(--ink); }
+.strip { flex: 1; min-width: 0; height: 6.8mm; overflow: visible; }
+.strip .dot { r: 3.8px; stroke-width: 1.5; }
+.strip text { font-size: 10px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.tick { stroke: var(--line); }
+.tick.zero { stroke: #b5b5b5; }
+
+/* Timing */
+
+.time { table-layout: fixed; }
+.time th { white-space: normal; }
+.time th:nth-child(1) { width: 30mm; }
+.time th:nth-child(2) { width: 31mm; }
+.time th:nth-child(3) { width: 40mm; }
+.time td:nth-child(2), .time td:nth-child(3) { text-align: left; }
+.bar { display: block; height: 1.1mm; margin: 0.8mm 0 0.6mm; border-radius: 0 0.6mm 0.6mm 0; background: var(--c); }
+
+/* Code */
+
+pre { margin: 0; padding: 3mm 4mm; border-radius: 1.5mm; background: var(--fill); color: var(--ink); font: 8.25pt/1.6 Consolas, ui-monospace, monospace; }

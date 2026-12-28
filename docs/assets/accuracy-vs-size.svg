@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 540" role="img" aria-label="Accuracy against effective size for 13 neural networks">
+<style>/* The PDF guide: A4, a narrow column for headings, a wide one for text, figures and tables across both.
+   Colour belongs to the data, as on the page. build_docs.py also puts this into the README's chart. */
+
+@page {
+  size: A4;
+  margin: 18mm 19mm 20mm; /* plus 1mm of padding below: Edge cuts letters off at this edge, like the tail of a j */
+  @bottom-left { content: "How small can a particle-jet classifier get?"; padding-left: 1mm; font: 7.5pt "Segoe UI", sans-serif; color: #6b6b6b; }
+  @bottom-right { content: counter(page) " / " counter(pages); padding-right: 1mm; font: 7.5pt "Segoe UI", sans-serif; color: #6b6b6b; }
+}
+@page :first {
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
+
+:root {
+  --surface: #fff;
+  --fill: #f3f3f3;
+  --ink: #171717;
+  --ink-2: #3a3a3a;
+  --ink-3: #6b6b6b;
+  --line: #e2e2e2;
+  --edge: #cfcfcf;
+  --fp: #2272d8;
+  --qt: #e05a10;
+  --pr: #0a9a78;
+  --bl: #858585;
+  color: var(--ink-2);
+  font: 9.5pt/1.5 "Segoe UI", system-ui, sans-serif;
+  print-color-adjust: exact;
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+body, h1, h2, p, figure, dl, dd, ol, ul { margin: 0; padding: 0; }
+body { padding-inline: 1mm; }
+ol, ul { list-style: none; }
+h1, h2, h3, dt, b, strong { color: var(--ink); font-weight: 600; }
+h1, h2 { text-wrap: balance; }
+p, li, figcaption { text-wrap: pretty; }
+p + p, li + li { margin-top: 2mm; }
+pre + p { margin-top: 4mm; }
+sub, sup { line-height: 0; }
+.keep { white-space: nowrap; }
+code { font-family: Consolas, ui-monospace, monospace; font-size: 0.93em; line-height: 0; white-space: nowrap; }
+a { color: inherit; text-decoration-color: var(--edge); text-underline-offset: 2px; }
+small, figcaption, .note { font-size: 7.75pt; line-height: 1.45; color: var(--ink-3); }
+
+/* First page */
+
+.first { display: flex; flex-direction: column; justify-content: space-between; height: 258mm; }
+.row, .head, .contents a, .facts > div { display: grid; grid-template-columns: 50mm 112mm; column-gap: 8mm; }
+.brand { display: flex; justify-content: space-between; font-size: 8.5pt; color: var(--ink-3); }
+h1 { font-size: 38pt; line-height: 1.04; letter-spacing: -0.032em; }
+.lead { font-size: 12pt; line-height: 1.5; }
+.side { font-size: 8.5pt; line-height: 1.6; color: var(--ink-3); }
+div.row { align-items: first baseline; }
+.row figcaption { margin-top: -0.8mm; }
+.bytes { display: block; width: 100%; }
+.bytes .all { fill: #dadada; }
+.bytes .few { fill: var(--qt); }
+.bytes .gaps { fill: none; stroke: #fff; stroke-width: 0.25; }
+.contents { font-size: 9pt; }
+.contents li { margin: 0; border-top: 0.5pt solid var(--line); }
+.contents a { padding-block: 0.6mm; text-decoration: none; }
+.contents i { display: inline-block; width: 7mm; color: var(--ink-3); font-style: normal; font-weight: 400; }
+
+/* Sections */
+
+section { break-before: page; }
+section.on-same-page { break-before: auto; margin-top: 13mm; }
+.head { margin-bottom: 7mm; break-inside: avoid; break-after: avoid; }
+.no { margin-bottom: 1mm; font-size: 8.5pt; color: var(--ink-3); }
+h2 { font-size: 15.5pt; line-height: 1.18; letter-spacing: -0.018em; }
+figure { break-inside: avoid; }
+figcaption, .note { margin-top: 3mm; max-width: 140mm; }
+section > * + figure, section > * + table, section > * + .scroll, section > * + dl { margin-top: 7mm; }
+.facts > div { padding-block: 2.5mm; border-top: 0.5pt solid var(--line); break-inside: avoid; }
+
+/* Tables */
+
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 8pt; line-height: 1.4; font-variant-numeric: tabular-nums; break-inside: avoid; }
+caption { padding-bottom: 2mm; color: var(--ink); font-size: 8.5pt; font-weight: 600; text-align: left; }
+th, td { padding: 0.88mm 1.5mm; border-bottom: 0.5pt solid var(--line); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { padding-left: 1.5mm; }
+th { color: var(--ink); font-weight: 600; }
+tbody th { font-weight: 400; }
+thead th { border-bottom-color: var(--ink); color: var(--ink-3); font-weight: 400; vertical-align: bottom; }
+.over th { border: 0; text-align: center; }
+.types tr:not(.over) > :nth-child(7) { padding-left: 7mm; }
+th:first-child, .left { text-align: left; }
+.text { text-align: left; white-space: normal; }
+tbody tr:last-child > * { border-bottom: 0; }
+td b { font-weight: 600; }
+tr.on { outline: 1pt solid var(--ink); outline-offset: -1pt; border-radius: 1mm; }
+tr.on th { font-weight: 600; }
+tbody:has(> tr.on:first-child)::before { content: ""; display: block; height: 1mm; } /* keeps the outline off the header line */
+
+/* Accuracy against size: drawn for the page at 660 px and up, so scaled down as one piece */
+
+.key { display: flex; gap: 5mm; font-size: 8pt; }
+.key li { display: flex; align-items: center; gap: 1.6mm; margin: 0; }
+.key li::before { content: ""; width: 2.2mm; height: 2.2mm; border-radius: 50%; background: var(--c); }
+.fp { --c: var(--fp); }
+.qt { --c: var(--qt); }
+.pr { --c: var(--pr); }
+.bl { --c: var(--bl); }
+.plot svg { display: block; zoom: 0.85; width: calc(100% - 44px); height: 150mm; margin: 42px 0 58px 36px; overflow: visible; }
+svg text { font-size: 12px; fill: var(--ink-3); }
+.grid { stroke: var(--line); }
+.zone { fill: var(--fill); }
+.limit { stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.range { stroke: var(--c); stroke-width: 2; stroke-linecap: round; opacity: 0.45; }
+.dot { fill: var(--c); stroke: var(--surface); stroke-width: 2; }
+.ring { display: none; fill: none; stroke: var(--ink); stroke-width: 2; }
+.on .ring { display: block; }
+.pt text { font-size: 12.5px; font-weight: 500; fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.pt.on text { fill: var(--ink); font-weight: 650; }
+
+/* Per jet type */
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+.heat { table-layout: fixed; border-spacing: 0.4mm; }
+.heat caption { display: none; } /* its first cell says the same */
+.heat th, .heat td { padding: 1.2mm 0; border: 0; text-align: center; }
+.heat th:first-child { width: 32mm; padding-left: 1mm; text-align: left; }
+.heat thead th:not(:first-child) { color: var(--ink); }
+.heat .d { border-radius: 0.8mm; color: var(--ink); }
+.heat .plain > * { color: var(--ink-3); }
+.heat tfoot > tr > * { color: var(--ink); font-weight: 600; }
+.jet { display: block; width: 8mm; height: 8mm; margin: 0 auto 1mm; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.jets { table-layout: fixed; }
+.jets th:nth-child(1) { width: 23mm; }
+.jets th:nth-child(2) { width: 37mm; }
+.jets th:nth-child(3), .jets th:nth-child(4) { width: 16mm; }
+.jets .jet { display: inline-block; margin: 0 2mm 0 0; vertical-align: middle; }
+.jets td { padding-block: 1.6mm; }
+
+/* Calibration */
+
+.cal { table-layout: fixed; }
+.cal th:first-child { width: 30mm; }
+.cal .m { display: flex; align-items: center; gap: 3mm; }
+.cal .m b { flex: none; width: 3em; text-align: right; font-weight: 400; }
+.cal td, .cal thead th { padding-block: 0; }
+.cal thead tr:first-child th { border: 0; }
+.cal thead td { border-bottom-color: var(--ink); }
+.strip { flex: 1; min-width: 0; height: 6.8mm; overflow: visible; }
+.strip .dot { r: 3.8px; stroke-width: 1.5; }
+.strip text { font-size: 10px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.tick { stroke: var(--line); }
+.tick.zero { stroke: #b5b5b5; }
+
+/* Timing */
+
+.time { table-layout: fixed; }
+.time th { white-space: normal; }
+.time th:nth-child(1) { width: 30mm; }
+.time th:nth-child(2) { width: 31mm; }
+.time th:nth-child(3) { width: 40mm; }
+.time td:nth-child(2), .time td:nth-child(3) { text-align: left; }
+.bar { display: block; height: 1.1mm; margin: 0.8mm 0 0.6mm; border-radius: 0 0.6mm 0.6mm 0; background: var(--c); }
+
+/* Code */
+
+pre { margin: 0; padding: 3mm 4mm; border-radius: 1.5mm; background: var(--fill); color: var(--ink); font: 8.25pt/1.6 Consolas, ui-monospace, monospace; }
+</style>
+<rect width="860" height="540" fill="#fff"/><g class="fp"><circle class="dot" cx="27" cy="22" r="6.5"/><text x="40" y="26">Full precision</text></g><g class="qt"><circle class="dot" cx="146" cy="22" r="6.5"/><text x="159" y="26">Quantized</text></g><g class="pr"><circle class="dot" cx="246" cy="22" r="6.5"/><text x="259" y="26">Pruned</text></g>
+<svg x="56" y="76" width="784" height="404" overflow="visible"><rect class="zone" width="100%" height="41.88%"/><line class="grid" x1="0" x2="100%" y1="91.38%" y2="91.38%"/><text x="0" dx="-8" y="91.38%" dy="4" text-anchor="end">74.5</text><line class="grid" x1="0" x2="100%" y1="74.14%" y2="74.14%"/><text x="0" dx="-8" y="74.14%" dy="4" text-anchor="end">75.0</text><line class="grid" x1="0" x2="100%" y1="56.90%" y2="56.90%"/><text x="0" dx="-8" y="56.90%" dy="4" text-anchor="end">75.5</text><line class="grid" x1="0" x2="100%" y1="39.66%" y2="39.66%"/><text x="0" dx="-8" y="39.66%" dy="4" text-anchor="end">76.0</text><line class="grid" x1="0" x2="100%" y1="22.41%" y2="22.41%"/><text x="0" dx="-8" y="22.41%" dy="4" text-anchor="end">76.5</text><line class="grid" x1="0" x2="100%" y1="5.17%" y2="5.17%"/><text x="0" dx="-8" y="5.17%" dy="4" text-anchor="end">77.0</text><text x="5.57%" y="100%" dy="20" text-anchor="middle">0.5</text><text x="22.87%" y="100%" dy="20" text-anchor="middle">1</text><text x="40.16%" y="100%" dy="20" text-anchor="middle">2</text><text x="63.03%" y="100%" dy="20" text-anchor="middle">5</text><text x="80.32%" y="100%" dy="20" text-anchor="middle">10</text><text x="97.62%" y="100%" dy="20" text-anchor="middle">20</text><text x="0" dx="-36" y="0" dy="-22">Accuracy (%)</text><text x="100%" y="100%" dy="42" text-anchor="end">Effective size (KiB, log scale)</text><line class="limit" x1="0" x2="100%" y1="41.88%" y2="41.88%"/><text x="100%" y="41.88%" dy="17" text-anchor="end">1 pp below the best (75.94%)</text><g class="pt qt named on" data-m="mlp_16_8_8_qat8" data-name="16-8-8 QAT 8b" data-acc="75.97%" data-size="0.513 KiB"><line class="range" x1="6.19%" x2="6.19%" y1="34.28%" y2="47.69%"/><circle class="dot" cx="6.19%" cy="40.62%" r="6.5"/><circle class="ring" cx="6.19%" cy="40.62%" r="9.5"/><text x="6.19%" dx="-6" y="47.69%" dy="20" text-anchor="start">16-8-8 QAT 8b</text></g><g class="pt qt" data-m="mlp_32_16_16_qat6" data-name="32-16-16 QAT 6b" data-acc="76.00%" data-size="1.047 KiB"><line class="range" x1="24.00%" x2="24.00%" y1="37.99%" y2="42.59%"/><circle class="dot" cx="24.00%" cy="39.75%" r="6.5"/><circle class="ring" cx="24.00%" cy="39.75%" r="9.5"/><text x="24.00%" dx="0" y="37.99%" dy="-11" text-anchor="middle">32-16-16 QAT 6b</text></g><g class="pt qt" data-m="mlp_32_16_16_qat8" data-name="32-16-16 QAT 8b" data-acc="76.56%" data-size="1.396 KiB"><line class="range" x1="31.18%" x2="31.18%" y1="18.22%" y2="21.54%"/><circle class="dot" cx="31.18%" cy="20.31%" r="6.5"/><circle class="ring" cx="31.18%" cy="20.31%" r="9.5"/><text x="31.18%" dx="0" y="18.22%" dy="-11" text-anchor="middle">32-16-16 QAT 8b</text></g><g class="pt fp" data-m="mlp_16_8_8" data-name="16-8-8 FP32" data-acc="76.06%" data-size="2.051 KiB"><line class="range" x1="40.79%" x2="40.79%" y1="31.87%" y2="47.52%"/><circle class="dot" cx="40.79%" cy="37.45%" r="6.5"/><circle class="ring" cx="40.79%" cy="37.45%" r="9.5"/><text x="40.79%" dx="6" y="31.87%" dy="-11" text-anchor="end">16-8-8 FP32</text></g><g class="pt qt named" data-m="mlp_64_32_32_qat4" data-name="64-32-32 QAT 4b" data-acc="74.63%" data-size="2.143 KiB"><line class="range" x1="41.89%" x2="41.89%" y1="81.56%" y2="94.05%"/><circle class="dot" cx="41.89%" cy="86.90%" r="6.5"/><circle class="ring" cx="41.89%" cy="86.90%" r="9.5"/><text x="41.89%" dx="14" y="86.90%" dy="4" text-anchor="start">64-32-32 QAT 4b</text></g><g class="pt pr named" data-m="mlp_64_32_32_pruned90" data-name="Pruned 90%" data-acc="75.08%" data-size="2.184 KiB"><line class="range" x1="42.35%" x2="42.35%" y1="61.98%" y2="76.88%"/><circle class="dot" cx="42.35%" cy="71.30%" r="6.5"/><circle class="ring" cx="42.35%" cy="71.30%" r="9.5"/><text x="42.35%" dx="14" y="71.30%" dy="4" text-anchor="start">Pruned 90%</text></g><g class="pt qt" data-m="mlp_64_32_32_qat6" data-name="64-32-32 QAT 6b" data-acc="76.42%" data-size="3.215 KiB"><line class="range" x1="52.00%" x2="52.00%" y1="17.83%" y2="34.56%"/><circle class="dot" cx="52.00%" cy="25.20%" r="6.5"/><circle class="ring" cx="52.00%" cy="25.20%" r="9.5"/><text x="52.00%" dx="0" y="34.56%" dy="20" text-anchor="middle">64-32-32 QAT 6b</text></g><g class="pt qt" data-m="mlp_64_32_32_qat8" data-name="64-32-32 QAT 8b" data-acc="76.89%" data-size="4.286 KiB"><line class="range" x1="59.18%" x2="59.18%" y1="5.89%" y2="10.30%"/><circle class="dot" cx="59.18%" cy="8.91%" r="6.5"/><circle class="ring" cx="59.18%" cy="8.91%" r="9.5"/><text x="59.18%" dx="6" y="5.89%" dy="-11" text-anchor="end">64-32-32 QAT 8b</text></g><g class="pt qt" data-m="mlp_64_32_32_onnx_int8" data-name="64-32-32 INT8 PTQ" data-acc="76.47%" data-size="4.676 KiB"><line class="range" x1="61.35%" x2="61.35%" y1="20.16%" y2="26.28%"/><circle class="dot" cx="61.35%" cy="23.42%" r="6.5"/><circle class="ring" cx="61.35%" cy="23.42%" r="9.5"/><text x="61.35%" dx="-6" y="26.28%" dy="20" text-anchor="start">64-32-32 INT8 PTQ</text></g><g class="pt pr crowded" data-m="mlp_64_32_32_pruned75" data-name="Pruned 75%" data-acc="76.56%" data-size="4.676 KiB"><line class="range" x1="61.35%" x2="61.35%" y1="17.55%" y2="22.73%"/><circle class="dot" cx="61.35%" cy="20.39%" r="6.5"/><circle class="ring" cx="61.35%" cy="20.39%" r="9.5"/><text x="61.35%" dx="6" y="17.55%" dy="-11" text-anchor="end">Pruned 75%</text></g><g class="pt fp" data-m="mlp_32_16_16" data-name="32-16-16 FP32" data-acc="76.63%" data-size="5.582 KiB"><line class="range" x1="65.78%" x2="65.78%" y1="15.61%" y2="20.07%"/><circle class="dot" cx="65.78%" cy="17.92%" r="6.5"/><circle class="ring" cx="65.78%" cy="17.92%" r="9.5"/><text x="65.78%" dx="14" y="17.92%" dy="4" text-anchor="start">32-16-16 FP32</text></g><g class="pt pr" data-m="mlp_64_32_32_pruned50" data-name="Pruned 50%" data-acc="76.89%" data-size="8.832 KiB"><line class="range" x1="77.23%" x2="77.23%" y1="5.53%" y2="10.82%"/><circle class="dot" cx="77.23%" cy="9.10%" r="6.5"/><circle class="ring" cx="77.23%" cy="9.10%" r="9.5"/><text x="77.23%" dx="14" y="9.10%" dy="4" text-anchor="start">Pruned 50%</text></g><g class="pt fp named" data-m="mlp_64_32_32" data-name="64-32-32 FP32" data-acc="76.94%" data-size="17.145 KiB"><line class="range" x1="93.78%" x2="93.78%" y1="5.75%" y2="8.69%"/><circle class="dot" cx="93.78%" cy="7.39%" r="6.5"/><circle class="ring" cx="93.78%" cy="7.39%" r="9.5"/><text x="93.78%" dx="6" y="5.75%" dy="-11" text-anchor="end">64-32-32 FP32 (best)</text></g></svg>
+</svg>

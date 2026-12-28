@@ -1,12 +1,15 @@
-"""Generate the GitHub Pages site (docs/) and print-ready A-to-Z PDF HTML source.
+"""Write the results page (docs/index.html), its chart for the README, and the PDF guide's HTML.
 
-All metrics, tables, and chart images are loaded dynamically from results/*.json
-and results/chart*.png so numbers never drift from measured experiment outputs.
+All numbers and tables come from results/*.json, so the documents cannot drift from the experiments.
+
+A browser turns build/guide.html into docs/jet-tagging-latency-guide.pdf. With Edge or Chrome:
+
+    msedge --headless --no-pdf-header-footer --generate-pdf-document-outline
+        --print-to-pdf=<full path to the PDF> file:///<full path to build/guide.html>
 """
 
 from __future__ import annotations
 
-import base64
 import html
 import json
 import math
@@ -23,6 +26,7 @@ ASSETS = DOCS / "assets"
 SCRATCH_GUIDE = ROOT / "build" / "guide.html"
 PDF_FILENAME = "jet-tagging-latency-guide.pdf"
 REPO_URL = "https://github.com/alinoor4/jet-tagging-latency"
+SITE_URL = "https://alinoor4.github.io/jet-tagging-latency/"
 
 CLASSES = ["g", "q", "t", "w", "z"]
 CLASS_META = {
@@ -39,7 +43,7 @@ CLASS_META = {
     "t": {
         "name": "Top quark (t)",
         "prongs": "3-prong (t → bW → bqq′)",
-        "physics": "High-mass hadronic decay (~173 GeV) with three distinct subjets; relies on nonlinear mass + N-subjettiness/ECF substructure correlations.",
+        "physics": "High-mass hadronic decay (~173 GeV) with three distinct subjets; relies on nonlinear combinations of mass and energy correlation ratios.",
     },
     "w": {
         "name": "W boson (w)",
@@ -63,15 +67,29 @@ FAMILY_LABEL = {
     "qat_small": "Compact QAT",
 }
 
+FEATURES = {
+    "zlogz": "Σ z log z, where z is the share of the jet that each particle carries",
+    "c1_b0_mmdt": "C<sub>1</sub> with β = 0: radiation around a single prong",
+    "c1_b1_mmdt": "C<sub>1</sub> with β = 1",
+    "c1_b2_mmdt": "C<sub>1</sub> with β = 2",
+    "c2_b1_mmdt": "C<sub>2</sub> with β = 1: radiation around two prongs",
+    "c2_b2_mmdt": "C<sub>2</sub> with β = 2",
+    "d2_b1_mmdt": "D<sub>2</sub> with β = 1: low for a jet with two prongs, such as W and Z",
+    "d2_b2_mmdt": "D<sub>2</sub> with β = 2",
+    "d2_a1_b1_mmdt": "D<sub>2</sub> with α = 1, β = 1: the same numbers as <code>d2_b1_mmdt</code> in every row",
+    "d2_a1_b2_mmdt": "D<sub>2</sub> with α = 1, β = 2",
+    "m2_b1_mmdt": "M<sub>2</sub> with β = 1: another measure of two prongs",
+    "m2_b2_mmdt": "M<sub>2</sub> with β = 2",
+    "n2_b1_mmdt": "N<sub>2</sub> with β = 1: the measure of two prongs that CMS often uses",
+    "n2_b2_mmdt": "N<sub>2</sub> with β = 2",
+    "mass_mmdt": "Mass in GeV, with peaks near 80 for W, 91 for Z and 173 for top",
+    "multiplicity": "Number of particles, highest for gluon and top",
+}
+
 
 def load_json(name: str) -> dict[str, Any]:
     with open(RESULTS / name, encoding="utf-8") as f:
         return json.load(f)
-
-
-def img_data_uri(path: Path) -> str:
-    b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f"data:image/png;base64,{b64}"
 
 
 def fmt_ratio(r: dict[str, Any], ref_kb: float) -> str:
@@ -154,7 +172,15 @@ def tint(v: float, top: float) -> str:
     return "#" + "".join(f"{round(0xF3 + (p - 0xF3) * 0.62 * abs(v) / top):02x}" for p in pole)
 
 
-def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[str, Any]) -> str:
+def build_html(
+    summary: dict[str, Any],
+    timing: dict[str, Any],
+    ds: dict[str, Any],
+    onnx_ptq: dict[str, Any],
+    qat: dict[str, Any],
+    pruning: dict[str, Any],
+) -> tuple[str, str, str]:
+    """Return the page, the guide and the README's chart."""
     models = summary["models"]
     by_name = {m["name"]: m for m in models}
     ref = by_name["mlp_64_32_32"]
@@ -426,7 +452,7 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
     assert int8_single > 1 < int8_batch < tiny_batch
 
     # Every model
-    model_rows = ""
+    model_rows = guide_model_rows = ""
     for m in models:
         cells = [
             (m["effective_size_kb"], fmt_size(m["effective_size_kb"])),
@@ -445,17 +471,22 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
             + "".join(f'<td data-v="{v}">{text}</td>' for v, text in cells)
             + f'<td class="left">{FAMILY_LABEL[m["family"]]}</td></tr>\n'
         )
-    model_heads = "".join(
-        f'<th scope="col"{order}><button type="button" disabled>{name}</button></th>'
-        for name, order in (
-            ("Size (KiB)", ' aria-sort="ascending"'),
-            ("Smaller by", ""),
-            ("Accuracy (%)", ""),
-            ("Change (pp)", ""),
-            ("ECE (%)", ""),
-            ("Gap (pp)", ""),
-            ("Parameters", ""),
+        guide_model_rows += (
+            f'<tr {tag(m)}><th scope="row">{label(m)}</th>'
+            + "".join(f"<td>{text}</td>" for _, text in cells[:-1])
+            + "</tr>\n"
         )
+    model_columns = (
+        ("Size (KiB)", ' aria-sort="ascending"'),
+        ("Smaller by", ""),
+        ("Accuracy (%)", ""),
+        ("Change (pp)", ""),
+        ("ECE (%)", ""),
+        ("Gap (pp)", ""),
+        ("Parameters", ""),
+    )
+    model_heads = "".join(
+        f'<th scope="col"{order}><button type="button" disabled>{name}</button></th>' for name, order in model_columns
     )
 
     w, z, q, g = (true_gap(c) for c in "wzqg")
@@ -464,6 +495,44 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
     css = (ROOT / "scripts" / "page.css").read_text(encoding="utf-8")
     js = (ROOT / "scripts" / "page.js").read_text(encoding="utf-8")
     icon = quote(jet_drawing("t").replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#171717" stroke-width="2"'))
+
+    # Text that the page and the guide share
+    title = {
+        "size": f'{fmt_ratio(win, ref_kb)} smaller costs {abs(win["delta_acc_vs_ref_pp"]):.2f} points of accuracy',
+        "jets": "Gluon and W jets lose the most recall, top and Z the most rejection",
+        "calibration": "Small networks stay well calibrated. Extreme compression breaks that.",
+        "timing": "On a CPU, the gain mostly shows in batches",
+    }
+    lead = f"""A {win_bytes}-byte network stays within one percentage point of a model {fmt_ratio(win, ref_kb)} its size. How it gets small matters: the large network cut to 4-bit weights is still four times bigger than that, yet less accurate, worse on all five jet types, and twice as badly calibrated."""
+    bytes_note = f"""One square per byte. Grey is the best model, {ref_bytes:,} bytes. Orange is the smallest one within a point of it, {win_bytes} bytes."""
+    names = f"""In the names, 16-8-8 is the size of each hidden layer, FP32 is full precision, QAT 8b was trained with 8-bit weights, and PTQ was quantized after training. Bars run from the lowest to the highest of {win["n_seeds"]} seeds."""
+    size_prose = f"""<p>The most accurate model is the 64-32-32 network at full precision: {pct(ref["acc_mean"])}% in {ref_kb:.2f} KiB. The smallest one within 1 percentage point (pp) of it, averaged over {win["n_seeds"]} seeds, is <strong>{label(win)}</strong>: {pct(win["acc_mean"])}% in {win["effective_size_kb"]:.2f} KiB. If every single seed has to clear that line, it is <strong>{label(strict)}</strong>: {pct(strict["acc_mean"])}% in {strict["effective_size_kb"]:.2f} KiB, {fmt_ratio(strict, ref_kb)} smaller.</p>
+<p>Around 2.1 KiB, three approaches land side by side. The 16-8-8 network at full precision reaches {pct(small["acc_mean"])}%. The large network pruned by 90% reaches {pct(p90["acc_mean"])}%, and with 4-bit weights {pct(q4["acc_mean"])}%. So shrink the architecture first, then quantize to 8 bits.</p>"""
+    jets_prose = f"""<p>Recall is the share of one jet type the model labels correctly. Averaged over the {len(compressed)} compressed networks, gluon falls the most ({fmt_signed(impact["g"]["mean_acc_delta_pp"])} pp), then W ({fmt_signed(impact["w"]["mean_acc_delta_pp"])} pp). The worst drops are {fmt_signed(impact["g"]["worst_acc_delta_pp"])} pp on gluon ({html.escape(by_name[impact["g"]["worst_acc_model"]]["label"])}) and {fmt_signed(impact["w"]["worst_acc_delta_pp"])} pp on W ({html.escape(by_name[impact["w"]["worst_acc_model"]]["label"])}).</p>
+<p>Background rejection is how many other jets it takes before one slips through, with the cut set to keep half of the real ones (1 / false-positive rate at 50% signal efficiency). Here top ({fmt_signed(impact["t"]["mean_bg_rej_delta_pct"], 1)}%) and Z ({fmt_signed(impact["z"]["mean_bg_rej_delta_pct"], 1)}%) lose the most. With 4-bit weights, Z falls from {impact["z"]["ref_bg_rej_50"]:.1f} to {q4["bg_rejection_at_50"]["z"]["mean"]:.1f}. The {win_bytes}-byte network pays here too: top falls from {impact["t"]["ref_bg_rej_50"]:.1f} to {win["bg_rejection_at_50"]["t"]["mean"]:.1f} ({fmt_signed(rejection(win, "t"), 1)}%).</p>
+<p>INT8 quantization after training looks harmless at {fmt_signed(ptq["delta_acc_vs_ref_pp"])} pp overall, but it moves the line between two jet types: gluon recall changes by {fmt_signed(recall(ptq, "g"))} pp and quark by {fmt_signed(recall(ptq, "q"))} pp.</p>"""
+    cal_prose = f"""<p>Calibration error (ECE) is the distance between how sure a model says it is and how often it is right, over 15 confidence bins. The confidence gap gives the direction: above zero is overconfident, below is underconfident.</p>
+<p>{len(steady)} of the {len(compressed)} compressed networks average between {pct(min(m["ece_mean"] for m in steady))}% and {pct(max(m["ece_mean"] for m in steady))}%, against {pct(ref["ece_mean"])}% for the reference. With 4-bit weights ECE reaches {pct(q4["ece_mean"])}%, {q4["ece_mean"] / ref["ece_mean"]:.1f}× the reference, and the gap lands anywhere from {seeds(q4, "signed_overconf", True)} pp depending on the seed. Pruning by 90% reaches {pct(p90["ece_mean"])}% and is underconfident in every seed.</p>
+<p>Split by true jet type, every network is overconfident on W ({fmt_signed(w[0], 1)} to {fmt_signed(w[-1], 1)} pp) and Z ({fmt_signed(z[0], 1)} to {fmt_signed(z[-1], 1)} pp), whose masses sit close together, and underconfident on quark ({fmt_signed(q[0], 1)} to {fmt_signed(q[-1], 1)} pp) and gluon ({fmt_signed(g[0], 1)} to {fmt_signed(g[-1], 1)} pp).</p>"""
+    time_prose = f"""<p>One jet at a time, most of the {tiny["single_jet"]["median_us"]:.0f}–{int8["single_jet"]["median_us"]:.0f} µs is the cost of making the call, so INT8 looks {(int8_single - 1) * 100:.0f}% slower. In batches of {base["batch_1024"]["batch_size"]:,} the arithmetic dominates: INT8 is {int8_batch:.2f}× faster and 16-8-8 is {tiny_batch:.2f}× faster.</p>
+<p>These numbers stand in for the real hardware, they do not predict it. Level-1 trigger models at the LHC run on FPGAs (for example a Xilinx VU13P through hls4ml or da4ml) in about 36–105 ns, where fewer bits directly means fewer DSPs, lookup tables and flip-flops.</p>"""
+    time_note = f"""ONNX Runtime {timing["onnxruntime_version"]} on one thread of an {timing["cpu_name"]}. {base["single_jet"]["warmup"]:,} warm-up and {base["single_jet"]["n_runs"]:,} timed single calls; {base["batch_1024"]["warmup"]:,} warm-up and {base["batch_1024"]["n_runs"]:,} timed batches. “Per jet” and “jets per second” come from the batches."""
+    key = f"""<ul class="key"><li class="fp">{GROUP_LABEL["fp"]}</li><li class="qt">{GROUP_LABEL["qt"]}</li><li class="pr">{GROUP_LABEL["pr"]}</li></ul>"""
+    outside = f"""{label(logreg)} ({logreg["effective_size_kb"]:.2f} KiB, {pct(logreg["acc_mean"])}%) and {label(gbdt)} ({gbdt["effective_size_kb"]:,.0f} KiB, {pct(gbdt["acc_mean"])}%) fall outside this range"""
+    cal_head = f"""<caption class="sr">Calibration error and confidence gap, mean of {win["n_seeds"]} seeds</caption>
+<thead><tr><th scope="col">Smallest first</th><th scope="col" class="left">Calibration error, ECE (%)</th><th scope="col" class="left">Confidence gap (pp)</th></tr>
+<tr aria-hidden="true"><td></td><td><div class="m"><b></b>{strip("ece")}</div></td><td><div class="m"><b></b>{strip("signed_overconf")}</div></td></tr></thead>"""
+    cal_note = f"""Dots are the mean and bars the range over {win["n_seeds"]} seeds, on {ds["split_sizes"]["test"]:,} test jets. {label(logreg)} is a single run and off both scales."""
+    time_head = f"""<caption class="sr">Single-thread CPU timing</caption>
+<thead><tr><th scope="col">Network (seed {timing["seed"]})</th><th scope="col" class="left">One jet, median (µs)</th><th scope="col" class="left">Batch of {base["batch_1024"]["batch_size"]:,}, median (ms)</th><th scope="col">One jet, p95 (µs)</th><th scope="col">Batch, p95 (ms)</th><th scope="col">Per jet (µs)</th><th scope="col">Jets per second</th><th scope="col">File (KiB)</th></tr></thead>"""
+    size_note = f"""Size counts nonzero weights and biases at the bit width they are stored in; for {label(gbdt)} it is the uncompressed file. Small numbers show the lowest and highest seed."""
+    type_note = f"""INT8 quantization after training raises gluon from {pct(ref["classwise_ece"]["g"]["mean"])}% to {pct(ptq["classwise_ece"]["g"]["mean"])}%."""
+    adds = """<p>The <a href="https://arxiv.org/abs/2603.26595">PQuantML paper</a> (sections 6.1–6.2, Table 2) tests the same dataset and 16-64-32-32-5 network for overall accuracy (76.9% unpruned, 75.9–76.3% pruned and quantized to 8 bits) and FPGA resources. It does not cover losses per jet type, background rejection at 50% signal efficiency, calibration, or ranges over seeds. Those are the subject here.</p>"""
+    sources = """<li>Dataset: <a href="https://api.openml.org/d/42468">OpenML 42468</a></li>
+<li>Reference network: Di Guglielmo et al. (2020), <em>Compressing deep neural networks on FPGAs to binary and ternary precision with HLS4ML</em>, <a href="https://arxiv.org/abs/2003.06308">arXiv:2003.06308</a></li>
+<li>PQuantML: Niemi et al. (2026), <em>PQuantML: A Tool for End-to-End Hardware-Aware Model Compression</em>, <a href="https://arxiv.org/abs/2603.26595">arXiv:2603.26595</a>, <a href="https://github.com/cern-nextgen/PQuantML">code</a></li>
+<li>Training exercise on the same data: <a href="https://hsf-training.github.io/deep-learning-intro-for-hep/20-main-project.html">HSF Training, Deep Learning Intro for HEP</a></li>
+"""
 
     page = f"""<!DOCTYPE html>
 <html lang="en">
@@ -493,29 +562,28 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
 <header class="hero wrap">
 <div class="intro">
 <h1>How small can a particle-jet classifier get?</h1>
-<p class="lead">A {win_bytes}-byte network stays within one percentage point of a model {fmt_ratio(win, ref_kb)} its size. How it gets small matters: the large network cut to 4-bit weights is still four times bigger than that, yet less accurate, worse on all five jet types, and twice as badly calibrated.</p>
+<p class="lead">{lead}</p>
 <p class="actions"><a class="btn solid" href="{PDF_FILENAME}">Read the full guide (PDF)</a> <a class="btn" href="{REPO_URL}">Source on GitHub</a></p>
 <p class="meta">{len(models)} models, {win["n_seeds"]} random seeds, {ds["n_rows"]:,} simulated LHC jets</p>
 </div>
 <figure>
 <div class="bytes" style="--cols:154;--rows:114;--small-cols:25;--small-rows:21" aria-hidden="true"></div>
-<figcaption>One square per byte. Grey is the best model, {ref_bytes:,} bytes. Orange is the smallest one within a point of it, {win_bytes} bytes.</figcaption>
+<figcaption>{bytes_note}</figcaption>
 </figure>
 </header>
 
 <main id="main">
 <section id="size" class="wrap">
 <div class="head">
-<h2>{fmt_ratio(win, ref_kb)} smaller costs {abs(win["delta_acc_vs_ref_pp"]):.2f} points of accuracy</h2>
+<h2>{title["size"]}</h2>
 <div class="prose">
-<p>The most accurate model is the 64-32-32 network at full precision: {pct(ref["acc_mean"])}% in {ref_kb:.2f} KiB. The smallest one within 1 percentage point (pp) of it, averaged over {win["n_seeds"]} seeds, is <strong>{label(win)}</strong>: {pct(win["acc_mean"])}% in {win["effective_size_kb"]:.2f} KiB. If every single seed has to clear that line, it is <strong>{label(strict)}</strong>: {pct(strict["acc_mean"])}% in {strict["effective_size_kb"]:.2f} KiB, {fmt_ratio(strict, ref_kb)} smaller.</p>
-<p>Around 2.1 KiB, three approaches land side by side. The 16-8-8 network at full precision reaches {pct(small["acc_mean"])}%. The large network pruned by 90% reaches {pct(p90["acc_mean"])}%, and with 4-bit weights {pct(q4["acc_mean"])}%. So shrink the architecture first, then quantize to 8 bits.</p>
+{size_prose}
 </div>
 </div>
 <figure>
 <div class="lab">
 <div class="chart">
-<ul class="key"><li class="fp">{GROUP_LABEL["fp"]}</li><li class="qt">{GROUP_LABEL["qt"]}</li><li class="pr">{GROUP_LABEL["pr"]}</li></ul>
+{key}
 <div class="plot"><svg role="img" aria-label="Accuracy against effective size for {len(nets)} neural networks. Every value is in the table of all models.">{chart}</svg><div class="tip" aria-hidden="true"></div></div>
 </div>
 <div class="panel">
@@ -523,17 +591,15 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
 <select id="picker" disabled>{options}</select>
 {panels}</div>
 </div>
-<figcaption>In the names, 16-8-8 is the size of each hidden layer, FP32 is full precision, QAT 8b was trained with 8-bit weights, and PTQ was quantized after training. Bars run from the lowest to the highest of {win["n_seeds"]} seeds. The model you follow is outlined wherever it appears in the tables below. {label(logreg)} ({logreg["effective_size_kb"]:.2f} KiB, {pct(logreg["acc_mean"])}%) and {label(gbdt)} ({gbdt["effective_size_kb"]:,.0f} KiB, {pct(gbdt["acc_mean"])}%) fall outside this range; the <a href="assets/chart1_accuracy_vs_size.png">static figure</a> includes them.</figcaption>
+<figcaption>{names} The model you follow is outlined wherever it appears in the tables below. {outside}; the <a href="assets/chart1_accuracy_vs_size.png">static figure</a> includes them.</figcaption>
 </figure>
 </section>
 
 <section id="jets" class="wrap">
 <div class="head">
-<h2>Gluon and W jets lose the most recall, top and Z the most rejection</h2>
+<h2>{title["jets"]}</h2>
 <div class="prose">
-<p>Recall is the share of one jet type the model labels correctly. Averaged over the {len(compressed)} compressed networks, gluon falls the most ({fmt_signed(impact["g"]["mean_acc_delta_pp"])} pp), then W ({fmt_signed(impact["w"]["mean_acc_delta_pp"])} pp). The worst drops are {fmt_signed(impact["g"]["worst_acc_delta_pp"])} pp on gluon ({html.escape(by_name[impact["g"]["worst_acc_model"]]["label"])}) and {fmt_signed(impact["w"]["worst_acc_delta_pp"])} pp on W ({html.escape(by_name[impact["w"]["worst_acc_model"]]["label"])}).</p>
-<p>Background rejection is how many other jets it takes before one slips through, with the cut set to keep half of the real ones (1 / false-positive rate at 50% signal efficiency). Here top ({fmt_signed(impact["t"]["mean_bg_rej_delta_pct"], 1)}%) and Z ({fmt_signed(impact["z"]["mean_bg_rej_delta_pct"], 1)}%) lose the most. With 4-bit weights, Z falls from {impact["z"]["ref_bg_rej_50"]:.1f} to {q4["bg_rejection_at_50"]["z"]["mean"]:.1f}. The {win_bytes}-byte network pays here too: top falls from {impact["t"]["ref_bg_rej_50"]:.1f} to {win["bg_rejection_at_50"]["t"]["mean"]:.1f} ({fmt_signed(rejection(win, "t"), 1)}%).</p>
-<p>INT8 quantization after training looks harmless at {fmt_signed(ptq["delta_acc_vs_ref_pp"])} pp overall, but it moves the line between two jet types: gluon recall changes by {fmt_signed(recall(ptq, "g"))} pp and quark by {fmt_signed(recall(ptq, "q"))} pp.</p>
+{jets_prose}
 </div>
 </div>
 <figure class="jetfig">
@@ -553,40 +619,34 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
 
 <section id="calibration" class="wrap">
 <div class="head">
-<h2>Small networks stay well calibrated. Extreme compression breaks that.</h2>
+<h2>{title["calibration"]}</h2>
 <div class="prose">
-<p>Calibration error (ECE) is the distance between how sure a model says it is and how often it is right, over 15 confidence bins. The confidence gap gives the direction: above zero is overconfident, below is underconfident.</p>
-<p>{len(steady)} of the {len(compressed)} compressed networks average between {pct(min(m["ece_mean"] for m in steady))}% and {pct(max(m["ece_mean"] for m in steady))}%, against {pct(ref["ece_mean"])}% for the reference. With 4-bit weights ECE reaches {pct(q4["ece_mean"])}%, {q4["ece_mean"] / ref["ece_mean"]:.1f}× the reference, and the gap lands anywhere from {seeds(q4, "signed_overconf", True)} pp depending on the seed. Pruning by 90% reaches {pct(p90["ece_mean"])}% and is underconfident in every seed.</p>
-<p>Split by true jet type, every network is overconfident on W ({fmt_signed(w[0], 1)} to {fmt_signed(w[-1], 1)} pp) and Z ({fmt_signed(z[0], 1)} to {fmt_signed(z[-1], 1)} pp), whose masses sit close together, and underconfident on quark ({fmt_signed(q[0], 1)} to {fmt_signed(q[-1], 1)} pp) and gluon ({fmt_signed(g[0], 1)} to {fmt_signed(g[-1], 1)} pp).</p>
+{cal_prose}
 </div>
 </div>
 <figure>
-<div class="scroll"><table class="cal"><caption class="sr">Calibration error and confidence gap, mean of {win["n_seeds"]} seeds</caption>
-<thead><tr><th scope="col">Smallest first</th><th scope="col" class="left">Calibration error, ECE (%)</th><th scope="col" class="left">Confidence gap (pp)</th></tr>
-<tr aria-hidden="true"><td></td><td><div class="m"><b></b>{strip("ece")}</div></td><td><div class="m"><b></b>{strip("signed_overconf")}</div></td></tr></thead>
+<div class="scroll"><table class="cal">{cal_head}
 <tbody>
 {cal_rows}</tbody></table></div>
-<figcaption>Dots are the mean and bars the range over {win["n_seeds"]} seeds, on {ds["split_sizes"]["test"]:,} test jets. {label(logreg)} is a single run and off both scales. <a href="assets/chart3_calibration_overconfidence.png">Static figure</a>.</figcaption>
+<figcaption>{cal_note} <a href="assets/chart3_calibration_overconfidence.png">Static figure</a>.</figcaption>
 </figure>
 <details><summary>Calibration error by jet type</summary>
-<p class="note">Each column checks one jet type against all the others. INT8 quantization after training raises gluon from {pct(ref["classwise_ece"]["g"]["mean"])}% to {pct(ptq["classwise_ece"]["g"]["mean"])}%.</p>
+<p class="note">Each column checks one jet type against all the others. {type_note}</p>
 {classwise_table}</details>
 </section>
 
 <section id="timing" class="wrap">
 <div class="head">
-<h2>On a CPU, the gain mostly shows in batches</h2>
+<h2>{title["timing"]}</h2>
 <div class="prose">
-<p>One jet at a time, most of the {tiny["single_jet"]["median_us"]:.0f}–{int8["single_jet"]["median_us"]:.0f} µs is the cost of making the call, so INT8 looks {(int8_single - 1) * 100:.0f}% slower. In batches of {base["batch_1024"]["batch_size"]:,} the arithmetic dominates: INT8 is {int8_batch:.2f}× faster and 16-8-8 is {tiny_batch:.2f}× faster.</p>
-<p>These numbers stand in for the real hardware, they do not predict it. Level-1 trigger models at the LHC run on FPGAs (for example a Xilinx VU13P through hls4ml or da4ml) in about 36–105 ns, where fewer bits directly means fewer DSPs, lookup tables and flip-flops.</p>
+{time_prose}
 </div>
 </div>
 <figure>
-<div class="scroll" tabindex="0" role="region" aria-label="CPU timing"><table class="time"><caption class="sr">Single-thread CPU timing</caption>
-<thead><tr><th scope="col">Network (seed {timing["seed"]})</th><th scope="col" class="left">One jet, median (µs)</th><th scope="col" class="left">Batch of {base["batch_1024"]["batch_size"]:,}, median (ms)</th><th scope="col">One jet, p95 (µs)</th><th scope="col">Batch, p95 (ms)</th><th scope="col">Per jet (µs)</th><th scope="col">Jets per second</th><th scope="col">File (KiB)</th></tr></thead>
+<div class="scroll" tabindex="0" role="region" aria-label="CPU timing"><table class="time">{time_head}
 <tbody>
 {time_rows}</tbody></table></div>
-<figcaption>ONNX Runtime {timing["onnxruntime_version"]} on one thread of an {timing["cpu_name"]}. {base["single_jet"]["warmup"]:,} warm-up and {base["single_jet"]["n_runs"]:,} timed single calls; {base["batch_1024"]["warmup"]:,} warm-up and {base["batch_1024"]["n_runs"]:,} timed batches. “Per jet” and “jets per second” come from the batches.</figcaption>
+<figcaption>{time_note}</figcaption>
 </figure>
 </section>
 
@@ -594,7 +654,7 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
 <div class="head">
 <h2>All {len(models)} models</h2>
 <div class="prose">
-<p>Size counts nonzero weights and biases at the bit width they are stored in; for {label(gbdt)} it is the uncompressed file. Small numbers show the lowest and highest seed. Select a heading to sort, or a row to follow that model.</p>
+<p>{size_note} Select a heading to sort, or a row to follow that model.</p>
 </div>
 </div>
 <div class="scroll" tabindex="0" role="region" aria-label="All models"><table id="all-models"><caption class="sr">Size, accuracy and calibration of all {len(models)} models</caption>
@@ -609,16 +669,12 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
 <div><dt>Data</dt><dd><p>OpenML {ds["openml_data_id"]} (<code>{ds["dataset_name"]}</code>), verified byte for byte (252,046,372 bytes, MD5 <code>b0cade1d843feb6199c746918453c378</code>). Stratified 70/15/15 split of {split} jets with seed {ds["split_seed"]}; the row numbers are saved in <code>results/split_indices.npz</code>. The scaler is fitted on training rows only.</p>
 <p>{ds["n_features"]} features: {features}.</p></dd></div>
 <div><dt>Networks and baselines</dt><dd><p>64-32-32, 32-16-16 and 16-8-8 networks trained in PyTorch with Adam (learning rate 3e&#8209;3, cosine annealing, 40 epochs, batches of 1,024) and seeds 42–46. Gradient boosting uses the same seeds, with up to 200 rounds and 31 leaves per tree. Logistic regression uses L&#8209;BFGS and gives the same result every time, so it runs once.</p></dd></div>
-<div><dt>Compression</dt><dd><p>INT8 after training (PTQ): ONNX static quantization (QOperator), calibrated on 2,048 training jets.</p>
+<div><dt>Compression</dt><dd><p>INT8 after training (PTQ): ONNX static quantization (QOperator), calibrated on {onnx_ptq["calibration_samples"]:,} training jets.</p>
 <p>Pruning: the smallest weights across the whole network are removed until 50, 75 or 90% are gone, each in three gradual steps with training in between (global L1).</p>
 <p>Quantization-aware training (QAT): CERN’s <code>pquant-ml==0.1.0</code>, fixed point per channel at 8, 6 and 4 bits with a signed 16-bit input, started from the full-precision weights and trained for 20 epochs. Every model was checked to use at most 2<sup>b</sup> levels.</p></dd></div>
-<div><dt>What this adds to PQuantML</dt><dd><p>The <a href="https://arxiv.org/abs/2603.26595">PQuantML paper</a> (sections 6.1–6.2, Table 2) tests the same dataset and 16-64-32-32-5 network for overall accuracy (76.9% unpruned, 75.9–76.3% pruned and quantized to 8 bits) and FPGA resources. It does not cover losses per jet type, background rejection at 50% signal efficiency, calibration, or ranges over seeds. Those are the subject here.</p></dd></div>
+<div><dt>What this adds to PQuantML</dt><dd>{adds}</dd></div>
 <div><dt>Sources</dt><dd><ul>
-<li>Dataset: <a href="https://api.openml.org/d/42468">OpenML 42468</a></li>
-<li>Reference network: Di Guglielmo et al. (2020), <em>Compressing deep neural networks on FPGAs to binary and ternary precision with HLS4ML</em>, <a href="https://arxiv.org/abs/2003.06308">arXiv:2003.06308</a></li>
-<li>PQuantML: Niemi et al. (2026), <em>PQuantML: A Tool for End-to-End Hardware-Aware Model Compression</em>, <a href="https://arxiv.org/abs/2603.26595">arXiv:2603.26595</a>, <a href="https://github.com/cern-nextgen/PQuantML">code</a></li>
-<li>Training exercise on the same data: <a href="https://hsf-training.github.io/deep-learning-intro-for-hep/20-main-project.html">HSF Training, Deep Learning Intro for HEP</a></li>
-</ul></dd></div>
+{sources}</ul></dd></div>
 <div><dt>Run it yourself</dt><dd><p><code>./scripts/run_all.sh</code> downloads the data, trains every model and writes every result.</p></dd></div>
 </dl>
 </section>
@@ -630,801 +686,221 @@ def build_pages_html(summary: dict[str, Any], timing: dict[str, Any], ds: dict[s
 </body>
 </html>
 """
-    return re.sub(r"(?<=\d) (?=(?:KiB|pp|µs|ns|bits|GeV)\b)", "\u00a0", page)  # a number never wraps away from its unit
 
-
-def build_pdf_html(
-    summary: dict[str, Any],
-    timing: dict[str, Any],
-    ds: dict[str, Any],
-    onnx_ptq: dict[str, Any],
-    qat: dict[str, Any],
-    pruning: dict[str, Any],
-) -> str:
-    c1 = img_data_uri(RESULTS / "chart1_accuracy_vs_size.png")
-    c2 = img_data_uri(RESULTS / "chart2_loss_by_jet_type.png")
-    c3 = img_data_uri(RESULTS / "chart3_calibration_overconfidence.png")
-
-    ref = next(m for m in summary["models"] if m["name"] == "mlp_64_32_32")
-    ref_kb = ref["effective_size_kb"]
-    sm = summary["smallest_within_1pt_of_best_nn"]
-    by_name = {m["name"]: m for m in summary["models"]}
-
-    # Full 15-model table rows
-    main_rows = []
-    for r in summary["models"]:
-        cls = ' class="win"' if r["name"] == sm["name"] else (' class="ref"' if r["name"] == "mlp_64_32_32" else "")
-        star = " ★" if r["name"] == sm["name"] else ""
-        acc_txt = f'{r["acc_mean"]*100:.2f}' if r["n_seeds"] == 1 else f'{r["acc_mean"]*100:.2f} [{r["acc_min"]*100:.2f}–{r["acc_max"]*100:.2f}]'
-        ece_txt = f'{r["ece_mean"]*100:.2f}' if r["n_seeds"] == 1 else f'{r["ece_mean"]*100:.2f} [{r["ece_min"]*100:.2f}–{r["ece_max"]*100:.2f}]'
-        gap_txt = fmt_signed(r["signed_overconf_mean"] * 100)
-        main_rows.append(
-            f"<tr{cls}><td>{html.escape(r['label'])}{star}</td>"
-            f"<td>{FAMILY_LABEL[r['family']]}</td>"
-            f'<td class="num">{fmt_params(r)}</td>'
-            f'<td class="num">{fmt_size(r["effective_size_kb"])}</td>'
-            f'<td class="num">{fmt_ratio(r, ref_kb)}</td>'
-            f'<td class="num">{acc_txt}</td>'
-            f'<td class="num">{fmt_signed(r["delta_acc_vs_ref_pp"])}</td>'
-            f'<td class="num">{ece_txt}</td>'
-            f'<td class="num">{gap_txt}</td></tr>'
+    # The PDF guide: the same results in full, then the method.
+    guide_css = (ROOT / "scripts" / "guide.css").read_text(encoding="utf-8")
+    gaps = "".join(f"M{i} 0V114" for i in range(155)) + "".join(f"M0 {i}H154" for i in range(115))
+    type_rows = "".join(
+        f'<tr {tag(m)}><th scope="row">{label(m)}</th>'
+        + "".join(f'<td>{pct(m["classwise_ece"][c]["mean"])}</td>' for c in CLASSES)
+        + "".join(f'<td>{fmt_signed(m["signed_gap_true"][c]["mean"] * 100, 1)}</td>' for c in CLASSES)
+        + "</tr>\n"
+        for m in models
+    )
+    counts = ds["class_counts"]
+    jet_rows = "".join(
+        f'<tr><th scope="row">{jet_drawing(c)}{JET_NAME[c]}</th><td class="left">{CLASS_META[c]["prongs"]}</td>'
+        f'<td>{counts["total"][c]:,}</td><td>{counts["test"][c]:,}</td><td class="text">{CLASS_META[c]["physics"]}</td></tr>\n'
+        for c in CLASSES
+    )
+    feature_rows = "".join(
+        f'<tr><th scope="row"><code>{name}</code></th><td class="text">{FEATURES[name]}</td>'
+        f'<td>{f"{mean:.4f}".replace("-", "−")}</td><td>{scale:.4f}</td></tr>\n'
+        for name, mean, scale in zip(ds["feature_names"], ds["scaler_mean"], ds["scaler_scale"])
+    )
+    net_rows = ""
+    for m, layers in (
+        (ref, (16, 64, 32, 32, 5)),
+        (by_name["mlp_32_16_16"], (16, 32, 16, 16, 5)),
+        (small, (16, 16, 8, 8, 5)),
+        (logreg, (16, 5)),
+    ):
+        weights, biases = sum(a * b for a, b in zip(layers, layers[1:])), sum(layers[1:])
+        assert weights + biases == m["total_params"]
+        net_rows += (
+            f'<tr><th scope="row">{label(m)}</th><td class="left">{" → ".join(map(str, layers))}</td><td>{weights:,}</td>'
+            f'<td>{biases}</td><td>{m["total_params"]:,}</td><td>{fmt_size(m["effective_size_kb"])}</td></tr>\n'
         )
+    check_rows = ""
+    for m in nets:
+        if m["name"] in qat["models"]:
+            run = qat["models"][m["name"]]
+            found = run["quantization_check_seed0"]
+            columns = (
+                [str(x["max_unique_per_channel"]) for x in found["weights"].values()],
+                [str(x["unique_levels_in_sample"]) for x in found["activations"].values()],
+                [f'{x["i_bits"]:.0f}+{x["f_bits"]:.0f}' for x in found["activations"].values()],
+            )
+            check_rows += (
+                f'<tr {tag(m)}><th scope="row">{label(m)}</th><td>{2 ** run["bit_width"]}</td>'
+                + "".join(f'<td>{" / ".join(column)}</td>' for column in columns)
+                + "</tr>\n"
+            )
+    int8_file = onnx_ptq["models"]["mlp_64_32_32_onnx_int8"]["size"]
+    parity = max(run["max_diff_vs_pytorch"] for run in onnx_ptq["fp32_onnx_parity"]["per_seed"])
+    probe = onnx_ptq["format_probe_seed0"]
+    assert probe["QDQ"] == probe["QOperator"]
+    zeros = [f'{m["per_seed"][0]["prune_info"]["actual_weight_sparsity"] * 100:.2f}' for m in pruning["models"].values()]
 
-    # Per-class impact summary rows
-    imp_rows = []
-    for c in CLASSES:
-        imp = summary["jet_type_compression_impact"][c]
-        w_acc_m = by_name[imp["worst_acc_model"]]["label"]
-        w_rej_m = by_name[imp["worst_bg_rej_model"]]["label"]
-        imp_rows.append(
-            f"<tr><td><strong>{CLASS_META[c]['name']}</strong></td>"
-            f'<td class="num">{imp["ref_acc"]*100:.2f}%</td>'
-            f'<td class="num">{fmt_signed(imp["mean_acc_delta_pp"])} pp</td>'
-            f'<td class="num">{fmt_signed(imp["worst_acc_delta_pp"])} pp ({html.escape(w_acc_m)})</td>'
-            f'<td class="num">{imp["ref_bg_rej_50"]:.1f}×</td>'
-            f'<td class="num">{fmt_signed(imp["mean_bg_rej_delta_pct"], 1)}%</td>'
-            f'<td class="num">{fmt_signed(imp["worst_bg_rej_delta_pct"], 1)}% ({html.escape(w_rej_m)})</td></tr>'
-        )
-
-    # Background rejection matrix
-    rep_order = [
-        "mlp_64_32_32",
-        "mlp_64_32_32_qat8",
-        "mlp_64_32_32_onnx_int8",
-        "mlp_64_32_32_pruned75",
-        "mlp_64_32_32_pruned90",
-        "mlp_64_32_32_qat4",
-        "mlp_32_16_16_qat8",
-        "mlp_16_8_8_qat8",
-        "hist_gbdt",
-        "logreg",
+    # address, name, heading, text beside the heading, what follows across the page
+    chapters = [
+        ("size", "Size", title["size"], size_prose, f"""<figure>
+{key}
+<div class="plot"><svg role="img" aria-label="Accuracy against effective size for {len(nets)} neural networks. Every value is in the table of all models.">{chart}</svg></div>
+<figcaption>{names} The shaded band is within 1 pp of the best. {outside}.</figcaption>
+</figure>"""),
+        ("jets", "Jet types", title["jets"], jets_prose, f"""<figure>
+<div class="pair">{heat_recall}
+{heat_rejection}</div>
+<figcaption>Change against the {label(ref)} reference, smallest model first. Red is a loss, blue is a gain. The outlined row is {label(win)}, here and in the tables that follow.</figcaption>
+</figure>"""),
+        ("calibration", "Calibration", title["calibration"], cal_prose, f"""<figure>
+<table class="cal">{cal_head}
+<tbody>
+{cal_rows}</tbody></table>
+<figcaption>{cal_note}</figcaption>
+</figure>"""),
+        ("timing", "Timing", title["timing"], time_prose, f"""<figure>
+<table class="time">{time_head}
+<tbody>
+{time_rows}</tbody></table>
+<figcaption>{time_note}</figcaption>
+</figure>"""),
+        ("models", "All models", "Size, accuracy and calibration in one table", f"<p>{size_note}</p>", f"""<table>
+<thead><tr><th scope="col">Model</th>{"".join(f'<th scope="col">{name}</th>' for name, _ in model_columns[:-1])}</tr></thead>
+<tbody>
+{guide_model_rows}</tbody></table>"""),
+        ("types", "By jet type", "Every model, one jet type at a time", f"""<p>Rejection comes with the lowest and highest of {win["n_seeds"]} seeds.</p>
+<p>The calibration error checks one jet type against all the others. {type_note} The gap looks only at jets that really are of one type: average confidence, minus the share of them that gets the right label.</p>""", f"""{rejection_table}
+<table class="types"><caption>Calibration error and confidence gap by jet type</caption>
+<thead><tr class="over"><th></th><th scope="colgroup" colspan="5">Calibration error (%)</th><th scope="colgroup" colspan="5">Confidence gap by true type (pp)</th></tr>
+<tr><th scope="col">Model</th>{"".join(f'<th scope="col">{JET_NAME[c]}</th>' for c in CLASSES) * 2}</tr></thead>
+<tbody>
+{type_rows}</tbody></table>"""),
+        ("data", "Data", f'{ds["n_rows"]:,} simulated jets, {ds["n_features"]} numbers for each', f"""<p>At the LHC, bunches of protons cross every 25 nanoseconds. Only a small part of what happens can be stored, so ATLAS and CMS choose in two steps. The Level-1 trigger runs on custom electronics, mostly FPGAs, and has a few microseconds. The high-level trigger runs on a computer farm, takes the roughly 100,000 events a second that Level-1 lets through, and keeps on the order of 1,000.</p>
+<p>An FPGA has a fixed number of multipliers (DSPs), lookup tables and flip-flops, so the size of a network decides whether it fits at all.</p>
+<p>A jet is the narrow spray of particles that a quark, gluon, W, Z or top quark leaves behind when it is produced at high energy. Its mass and the number of prongs inside it hint at what started it.</p>
+<p>These jets come from OpenML {ds["openml_data_id"]} (<code>{ds["dataset_name"]}</code>): 252,046,372 bytes, MD5 <code>b0cade1d843feb6199c746918453c378</code>. A stratified split with seed {ds["split_seed"]} gives {ds["split_sizes"]["train"]:,} training, {ds["split_sizes"]["val"]:,} validation and {ds["split_sizes"]["test"]:,} test jets with the same mix of types. The row numbers are saved in <code>results/split_indices.npz</code>, so every model is tested on the same jets.</p>""", f"""<table class="jets"><caption>The five jet types</caption>
+<thead><tr><th scope="col">Type</th><th scope="col" class="left">Prongs</th><th scope="col">Jets</th><th scope="col">Test jets</th><th scope="col" class="left">What sets it apart</th></tr></thead>
+<tbody>
+{jet_rows}</tbody></table>
+<table><caption>The {ds["n_features"]} features, with their mean and standard deviation on the training jets</caption>
+<thead><tr><th scope="col">Column</th><th scope="col" class="left">What it holds</th><th scope="col">Mean</th><th scope="col">Std. dev.</th></tr></thead>
+<tbody>
+{feature_rows}</tbody></table>
+<p class="note">Every feature is shifted and scaled to mean 0 and standard deviation 1 with these numbers. <code>_mmdt</code> marks values computed after grooming, which strips soft radiation at wide angles (modified mass drop tagger). C, D, M and N are ratios of energy correlation functions; β sets how much angles count.</p>"""),
+        ("networks", "Networks", "Three sizes of one network, and two baselines", f"""<p>Each network has three hidden layers with ReLU and one output score (logit) per jet type. 64-32-32 is the published reference; the other two halve and quarter every hidden layer. Layer by layer, the reference has {" + ".join(f"{(a + 1) * b:,}" for a, b in ((16, 64), (64, 32), (32, 32), (32, 5)))} = {ref["total_params"]:,} weights and biases.</p>
+<p>Training uses Adam for 40 epochs with batches of 1,024 jets. The learning rate falls from 0.003 to 0.00001 along a cosine. After every epoch the loss is measured on the validation jets, and the best epoch is kept. The test jets play no part in training or in that choice. The seeds are 42 to 46.</p>
+<p>Gradient boosting ({label(gbdt)}, from scikit-learn) adds up to 200 rounds of trees with at most 31 leaves each, at a learning rate of 0.1 and over the same seeds. Logistic regression ({label(logreg)}) gives the same result every time, so it runs once.</p>""", f"""<table><caption>Weights and biases</caption>
+<thead><tr><th scope="col">Model</th><th scope="col" class="left">Inputs, hidden layers, outputs</th><th scope="col">Weights</th><th scope="col">Biases</th><th scope="col">Parameters</th><th scope="col">Size (KiB)</th></tr></thead>
+<tbody>
+{net_rows}<tr><th scope="row">{label(gbdt)}</th><td class="left">trees with {gbdt["total_params"]:,} nodes, average of {gbdt["n_seeds"]} seeds</td><td>–</td><td>–</td><td>–</td><td>{fmt_size(gbdt["effective_size_kb"])}</td></tr>
+</tbody></table>"""),
+        ("compression", "Compression", "Three ways to shrink a trained network", """<p>Every compressed model starts from the trained network with the same seed, so a difference comes from the compression and not from a lucky start.</p>""", f"""<dl class="facts">
+<div><dt>INT8 after training (PTQ)</dt><dd><p>The network is exported to ONNX and has to match PyTorch to within 0.0001 on 1,024 jets. The largest difference was {parity:.6f}.</p>
+<p>Static quantization then uses {onnx_ptq["calibration_samples"]:,} training jets, the same number of each type, to set the range of every activation. Weights become signed and activations unsigned 8-bit integers, with one scale per layer. Biases keep 32 bits. Both ONNX formats, QDQ and QOperator, reach {pct(probe["QOperator"])}% on seed&nbsp;42; QOperator is used. The file shrinks from {int8_file["fp32_disk_size_kb"]:.2f} to {int8_file["disk_size_kb"]:.2f} KiB.</p></dd></div>
+<div><dt>Pruning</dt><dd><p>The smallest weights of all four layers together are set to zero (global L1) until 50, 75 or 90% are gone. That takes three steps, to 50, 80 and 100% of the target, followed by {pruning["stage_epochs"]}, {pruning["stage_epochs"]} and {pruning["final_epochs"]} epochs of training during which removed weights stay at zero. Each step starts at a learning rate of 0.001. The best epoch of the last step is kept. Counted afterwards, {zeros[0]}, {zeros[1]} and {zeros[2]}% of the weights are zero. The rest keep full precision.</p></dd></div>
+<div><dt>Quantization-aware training (QAT)</dt><dd><p>CERN’s PQuantML (<code>pquant-ml</code> 0.1.0) rounds weights, biases and ReLU outputs to 8, 6 or 4 bits while the network trains: {qat["epochs"]} epochs, batches of {qat["batch_size"]:,}, starting at a learning rate of {qat["lr"]}. Weights and biases are signed fixed-point numbers. Every output channel has its own split between integer and fractional bits, and training can move it. ReLU outputs are unsigned with one split per layer. Values that do not fit are clipped.</p>
+<p>The input is signed 16-bit, as in the PQuantML paper. The output scores stay in floating point.</p></dd></div>
+<div><dt>Two defaults that had to change</dt><dd><p>PQuantML 0.1.0 treats the input of a layer as unsigned unless told otherwise. The scaled features are centered on zero, so every value below it would have been cut off. The input is set to signed by hand.</p>
+<p>It also gives every ReLU output one fractional bit more than asked for, so 8 bits would have been 9. The bits of each ReLU are set by hand too.</p></dd></div>
+</dl>
+<table><caption>Check: different values in the networks trained with PQuantML, layer by layer (seed 42)</caption>
+<thead><tr><th scope="col">Model</th><th scope="col">Allowed</th><th scope="col">Weights, most in one channel</th><th scope="col">ReLU outputs</th><th scope="col">ReLU bits, integer + fractional</th></tr></thead>
+<tbody>
+{check_rows}</tbody></table>
+<p class="note">With <i>b</i> bits, a channel may hold at most 2<sup><i>b</i></sup> different weights, and a ReLU layer may give at most 2<sup><i>b</i></sup> different values on 2,048 validation jets. A model that breaks this stops the run.</p>"""),
+        ("measures", "Measures", "What is measured, and how the code is tested", f"""<p>Every model goes through the same code, <code>src/metrics.py</code>, on the same {ds["split_sizes"]["test"]:,} test jets. A number is the mean of {win["n_seeds"]} seeds unless it says otherwise, and a range runs from the lowest seed to the highest.</p>""", f"""<dl class="facts">
+<div><dt>Effective size</dt><dd><p>The bits of all weights that are not zero, plus the bits of all biases, in KiB (1,024 bytes). Where the remaining weights of a pruned network sit is not counted, so in practice those need somewhat more.</p></dd></div>
+<div><dt>Recall</dt><dd><p>Of all jets of one type, the share that gets the right label.</p></dd></div>
+<div><dt>Background rejection</dt><dd><p>For one jet type, the cut on its probability is set so that half of its jets pass. Rejection is 1 divided by the share of all other jets that pass too. Half the rejection means twice as many false alarms.</p></dd></div>
+<div><dt>Calibration error (ECE)</dt><dd><p>Jets are sorted into 15 equally wide bins by the probability of the predicted type. ECE is the distance between accuracy and average confidence, averaged over the bins with each one weighted by its number of jets:</p>
+<p>ECE = Σ<sub><i>b</i></sub> (<i>n<sub>b</sub></i> / <i>N</i>) · | accuracy<sub><i>b</i></sub> − confidence<sub><i>b</i></sub> |</p>
+<p>By jet type, it compares the probability of that type with whether the jet really is one, over all test jets.</p></dd></div>
+<div><dt>Confidence gap</dt><dd><p>Average confidence minus accuracy. Above zero is overconfident, below is underconfident.</p></dd></div>
+<div><dt>Also saved</dt><dd><p>Macro F1, log-likelihood, Brier score, ROC AUC and confusion matrices of every seed, in <code>results/</code>.</p></dd></div>
+</dl>
+<table><caption>The nine tests</caption>
+<thead><tr><th scope="col">Test</th><th scope="col" class="left">Passes when</th></tr></thead>
+<tbody>
+<tr><th scope="row">Softmax</th><td class="text">scores of ±10,000 give finite probabilities that add up to 1</td></tr>
+<tr><th scope="row">Perfect calibration</th><td class="text">6 of 10 right at 60% confidence gives ECE 0 and gap 0</td></tr>
+<tr><th scope="row">Sure and wrong</th><td class="text">always wrong at 100% confidence gives ECE 1 and gap +1</td></tr>
+<tr><th scope="row">Right but unsure</th><td class="text">always right at 50% confidence gives ECE 0.5 and gap −0.5</td></tr>
+<tr><th scope="row">Edges of the bins</th><td class="text">probabilities of exactly 0 and 1 are counted</td></tr>
+<tr><th scope="row">Background rejection</th><td class="text">5 of 100 other jets above the cut gives 20; random scores give about 2</td></tr>
+<tr><th scope="row">All measures together</th><td class="text">accuracy, F1, log-likelihood and Brier score match values worked out by hand, and probabilities that do not add up to 1 are refused</td></tr>
+<tr><th scope="row">Several seeds</th><td class="text">mean, median, lowest, highest and standard deviation over two runs are right</td></tr>
+<tr><th scope="row">Data split</th><td class="text">no jet is in two parts, sizes and type shares are right, and scaled training data have mean 0 and standard deviation 1</td></tr>
+</tbody></table>"""),
+        ("sources", "Earlier work", "What was done before, and what this adds", adds, f"""<dl class="facts"><div><dt>Sources</dt><dd><ul>
+{sources}</ul></dd></div></dl>"""),
+        ("run", "Run it yourself", "One command rebuilds every result", f"""<pre>git clone {REPO_URL}.git
+cd jet-tagging-latency
+./scripts/run_all.sh</pre>
+<p>This needs bash (Git Bash on Windows) and <a href="https://docs.astral.sh/uv/">uv</a>, which sets up Python 3.11. It runs the steps below in order. Each one also runs alone and reads what the earlier ones wrote.</p>""", """<table><caption>The steps</caption>
+<thead><tr><th scope="col">Command</th><th scope="col" class="left">What it does</th><th scope="col" class="left">Writes</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>python -m pytest</code></th><td class="text">Runs the nine tests</td><td class="text">–</td></tr>
+<tr><th scope="row"><code>python -m src.data</code></th><td class="text">Downloads the jets, makes the split and fits the scaler</td><td class="text"><code>data/</code>, <code>split_indices.npz</code>, <code>dataset_summary.json</code></td></tr>
+<tr><th scope="row"><code>python -m src.train</code></th><td class="text">Trains the three networks and both baselines</td><td class="text"><code>baselines_and_mlps.json</code></td></tr>
+<tr><th scope="row"><code>python -m src.compress</code></th><td class="text">Runs INT8 quantization, pruning and QAT</td><td class="text"><code>onnx_ptq.json</code>, <code>pruning.json</code>, <code>qat.json</code></td></tr>
+<tr><th scope="row"><code>python -m src.timing</code></th><td class="text">Times four networks on one CPU thread</td><td class="text"><code>timing.json</code></td></tr>
+<tr><th scope="row"><code>python -m src.plots</code></th><td class="text">Brings everything together, draws three charts</td><td class="text"><code>summary.json</code>, <code>chart1</code> to <code>chart3</code></td></tr>
+<tr><th scope="row"><code>python scripts/build_docs.py</code></th><td class="text">Writes the web page and the source of this guide (not run by the script)</td><td class="text"><code>docs/</code>, <code>build/guide.html</code></td></tr>
+</tbody></table>
+<p class="note">Files without a folder are in <code>results/</code>. Trained models go to <code>models/</code>. <code>src/models.py</code> holds the networks and the size count, <code>src/metrics.py</code> every measure. The code is under the MIT License.</p>"""),
     ]
-    rej_rows = []
-    for k in rep_order:
-        m = by_name[k]
-        cls = ' class="win"' if k == sm["name"] else ""
-        cs = "".join(
-            f'<td class="num">{m["bg_rejection_at_50"][c]["mean"]:.1f}</td>'
-            for c in CLASSES
-        )
-        rej_rows.append(f"<tr{cls}><td>{html.escape(m['label'])}</td>{cs}</tr>")
-
-    # Classwise ECE full table
-    cw_rows = []
-    for r in summary["models"]:
-        cls = ' class="win"' if r["name"] == sm["name"] else ""
-        cs = "".join(
-            f'<td class="num">{r["classwise_ece"][c]["mean"]*100:.2f}</td>'
-            for c in CLASSES
-        )
-        gs = "".join(
-            f'<td class="num">{fmt_signed(r["signed_gap_true"][c]["mean"]*100, 1)}</td>'
-            for c in CLASSES
-        )
-        cw_rows.append(
-            f"<tr{cls}><td>{html.escape(r['label'])}</td>"
-            f'<td class="num">{r["ece_mean"]*100:.2f}</td>'
-            f'<td class="num">{fmt_signed(r["signed_overconf_mean"]*100)}</td>'
-            f"{cs}{gs}</tr>"
-        )
-
-    # Feature table rows
-    feat_desc = {
-        "zlogz": ("Energy share", "Σ zᵢ ln(zᵢ) — fragmentation hardness of jet constituents."),
-        "c1_b0_mmdt": ("ECF (1-prong)", "1st-order energy correlation function (β=0, mMDT groomed)."),
-        "c1_b1_mmdt": ("ECF (1-prong)", "1st-order energy correlation function (β=1)."),
-        "c1_b2_mmdt": ("ECF (1-prong)", "1st-order energy correlation function (β=2)."),
-        "c2_b1_mmdt": ("ECF (2-prong)", "2-prong substructure discriminant (β=1); key for W/Z vs QCD."),
-        "c2_b2_mmdt": ("ECF (2-prong)", "2-prong substructure discriminant (β=2)."),
-        "d2_b1_mmdt": ("ECF ratio", "e₃ / (e₂)³ (β=1); strongly separates 2-prong W/Z from 1-prong QCD."),
-        "d2_b2_mmdt": ("ECF ratio", "e₃ / (e₂)³ (β=2)."),
-        "d2_a1_b1_mmdt": ("ECF ratio", "Duplicate mean/std of d2_b1_mmdt in OpenML 42468; retained for parity."),
-        "d2_a1_b2_mmdt": ("ECF ratio", "Alternative α=1, β=2 energy correlation ratio."),
-        "m2_b1_mmdt": ("ECF ratio", "Modified 2-prong ratio (β=1)."),
-        "m2_b2_mmdt": ("ECF ratio", "Modified 2-prong ratio (β=2)."),
-        "n2_b1_mmdt": ("ECF ratio", "CMS-popular 2-prong ratio (β=1); strong boosted W/Z tagger."),
-        "n2_b2_mmdt": ("ECF ratio", "Modified N₂ ratio (β=2)."),
-        "mass_mmdt": ("Kinematics", "mMDT-groomed jet invariant mass (GeV); peaks at 80 (W), 91 (Z), 173 (t)."),
-        "multiplicity": ("Constituents", "Number of particle constituents inside the jet; highest for gluon/top."),
-    }
-    feat_rows = []
-    for i, fn in enumerate(ds["feature_names"]):
-        grp, desc = feat_desc[fn]
-        feat_rows.append(
-            f"<tr><td>{i+1}</td><td><code>{fn}</code></td><td>{grp}</td>"
-            f'<td class="num">{ds["scaler_mean"][i]:.4f}</td>'
-            f'<td class="num">{ds["scaler_scale"][i]:.4f}</td>'
-            f"<td>{html.escape(desc)}</td></tr>"
-        )
-
-    # PQuantML verification summary rows
-    pq_rows = []
-    for key, mod in qat["models"].items():
-        chk = mod["quantization_check_seed0"]
-        w_uniq = "/".join(str(chk["weights"][l]["max_unique_per_channel"]) for l in ("net.0", "net.2", "net.4", "net.6"))
-        a_uniq = "/".join(str(chk["activations"][l]["unique_levels_in_sample"]) for l in ("net.1", "net.3", "net.5"))
-        a_if = ", ".join(f"({int(chk['activations'][l]['i_bits'])},{int(chk['activations'][l]['f_bits'])})" for l in ("net.1", "net.3", "net.5"))
-        pq_rows.append(
-            f"<tr><td><code>{key}</code></td>"
-            f'<td class="num">{mod["bit_width"]}-bit</td>'
-            f'<td class="num">{w_uniq} (≤{2**mod["bit_width"]})</td>'
-            f'<td class="num">{a_uniq} (≤{2**mod["bit_width"]})</td>'
-            f'<td class="num">{a_if}</td>'
-            f'<td class="num">{mod["size"]["effective_size_kb"]:.3f} KiB</td></tr>'
-        )
-
-    # Timing rows
-    t_rows = []
-    t_models = timing["models"]
-    for k, lbl in [
-        ("mlp_64_32_32_fp32", "64-32-32 FP32"),
-        ("mlp_64_32_32_int8", "64-32-32 INT8 PTQ"),
-        ("mlp_32_16_16_fp32", "32-16-16 FP32"),
-        ("mlp_16_8_8_fp32", "16-8-8 FP32"),
-    ]:
-        tm = t_models[k]
-        t_rows.append(
-            f"<tr><td>{lbl}</td><td class='num'>{tm['disk_size_kb']:.2f}</td>"
-            f"<td class='num'>{tm['single_jet']['median_us']:.2f}</td>"
-            f"<td class='num'>{tm['single_jet']['p95_us']:.2f}</td>"
-            f"<td class='num'>{tm['batch_1024']['median_ms']:.4f}</td>"
-            f"<td class='num'>{tm['batch_1024']['p95_ms']:.4f}</td>"
-            f"<td class='num'>{tm['batch_1024']['per_jet_median_us']:.3f}</td>"
-            f"<td class='num'>{tm['batch_1024']['throughput_jets_per_s']:,.0f}</td></tr>"
-        )
-
-    cc = ds["class_counts"]
-    return f"""<!DOCTYPE html>
+    contents = sections = ""
+    for i, (key_, name, heading, text, rest) in enumerate(chapters, 1):
+        text = re.sub(r"\d+(?:-\d+)+|Level-1|flip-flops", r'<span class="keep">\g<0></span>', text)
+        contents += f'<li><a href="#{key_}"><b><i>{i}</i>{name}</b><span>{heading}</span></a></li>\n'
+        sections += f"""<section id="{key_}"{' class="on-same-page"' if key_ in ('models', 'networks', 'run') else ''}>
+<div class="head"><div><p class="no">{i}&ensp;{name}</p><h2>{heading}</h2></div>
+<div>{text}</div></div>
+{rest}
+</section>
+"""
+    guide = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<title>jet-tagging-latency — Complete A–Z Technical Guide</title>
+<meta charset="utf-8">
+<title>How small can a particle-jet classifier get?</title>
 <style>
-  @page {{
-    size: A4;
-    margin: 15mm 13mm 16mm 13mm;
-    @top-left {{ content: "jet-tagging-latency · Complete A–Z Guide"; font-size: 7.5pt; color: #64748b; font-family: "Segoe UI", Arial, sans-serif; }}
-    @top-right {{ content: "OpenML 42468 · PyTorch · CERN PQuantML"; font-size: 7.5pt; color: #64748b; font-family: "Segoe UI", Arial, sans-serif; }}
-    @bottom-center {{ content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #475569; font-family: "Segoe UI", Arial, sans-serif; }}
-  }}
-  @page :first {{
-    margin: 0;
-    @top-left {{ content: none; }}
-    @top-right {{ content: none; }}
-    @bottom-center {{ content: none; }}
-  }}
-  * {{ box-sizing: border-box; }}
-  body {{
-    margin: 0;
-    font-family: "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
-    font-size: 9.2pt;
-    line-height: 1.48;
-    color: #1e293b;
-  }}
-  .cover {{
-    width: 210mm;
-    height: 297mm;
-    padding: 26mm 20mm 22mm;
-    background: linear-gradient(150deg, #0b1f33 0%, #103252 58%, #0f4c5c 100%);
-    color: #ffffff;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    page-break-after: always;
-  }}
-  .cover .badge {{
-    display: inline-block;
-    font-size: 8.5pt;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: #7dd3fc;
-    border: 1px solid rgba(125,211,252,0.4);
-    border-radius: 999px;
-    padding: 4px 12px;
-    margin-bottom: 18px;
-  }}
-  .cover h1 {{ font-size: 32pt; line-height: 1.08; margin: 0 0 14px; letter-spacing: -0.02em; }}
-  .cover .subtitle {{ font-size: 13.5pt; color: #d5e6f5; max-width: 155mm; line-height: 1.45; margin: 0 0 28px; }}
-  .cover-kpis {{
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-    margin: 18px 0 22px;
-  }}
-  .ckpi {{
-    background: rgba(255,255,255,0.09);
-    border: 1px solid rgba(255,255,255,0.2);
-    border-radius: 10px;
-    padding: 14px 16px;
-  }}
-  .ckpi .v {{ font-size: 20pt; font-weight: 800; color: #5eead4; }}
-  .ckpi .k {{ font-size: 8.8pt; color: #d5e6f5; margin-top: 2px; }}
-  .cover-toc {{
-    background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.16);
-    border-radius: 10px;
-    padding: 14px 18px;
-    font-size: 8.8pt;
-    color: #e2edf8;
-  }}
-  .cover-toc h4 {{ margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.08em; color: #7dd3fc; font-size: 8pt; }}
-  .cover-toc .toc-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 3px 20px; }}
-  .cover-footer {{ font-size: 8.5pt; color: #a8c4df; border-top: 1px solid rgba(255,255,255,0.2); padding-top: 12px; }}
-  .cover code {{ background: rgba(255,255,255,0.14); color: #ccfbf1; border: 1px solid rgba(255,255,255,0.18); }}
-
-  .page-break {{ page-break-before: always; }}
-  h2 {{
-    font-size: 14.5pt;
-    color: #0f2942;
-    margin: 0 0 8px;
-    padding-bottom: 4px;
-    border-bottom: 2px solid #0d9488;
-    break-after: avoid;
-  }}
-  h3 {{
-    font-size: 10.6pt;
-    color: #163b5d;
-    margin: 12px 0 5px;
-    break-after: avoid;
-  }}
-  p {{ margin: 0 0 7px; }}
-  ul, ol {{ margin: 0 0 8px; padding-left: 18px; }}
-  li {{ margin-bottom: 3px; }}
-  code {{
-    font-family: Consolas, "Courier New", monospace;
-    font-size: 8.1pt;
-    background: #eef2f7;
-    color: #0f2942;
-    padding: 0.5px 3.5px;
-    border-radius: 3px;
-  }}
-  pre {{
-    font-family: Consolas, "Courier New", monospace;
-    font-size: 7.7pt;
-    line-height: 1.38;
-    background: #f1f5f9;
-    border: 1px solid #cbd5e1;
-    border-radius: 6px;
-    padding: 8px 10px;
-    margin: 6px 0 10px;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-    break-inside: avoid;
-  }}
-  .box {{
-    border-radius: 7px;
-    padding: 9px 12px;
-    margin: 8px 0 10px;
-    font-size: 8.6pt;
-    break-inside: avoid;
-  }}
-  .box-amber {{ background: #fef3c7; border-left: 3.5px solid #b45309; }}
-  .box-navy {{ background: #eff6ff; border-left: 3.5px solid #1d4ed8; }}
-  .grid-2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 7px 0; }}
-  .card {{
-    background: #f8fafc;
-    border: 1px solid #dde5ee;
-    border-radius: 7px;
-    padding: 9px 11px;
-    break-inside: avoid;
-  }}
-  .card h4 {{ margin: 0 0 4px; font-size: 9.2pt; color: #0f2942; }}
-
-  table {{
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 7.5pt;
-    margin: 6px 0 10px;
-    break-inside: avoid;
-  }}
-  table.compact {{ font-size: 7.0pt; }}
-  th, td {{
-    border: 1px solid #d5dee8;
-    padding: 3.8px 5px;
-    text-align: left;
-    vertical-align: top;
-  }}
-  th {{ background: #0f2942; color: #ffffff; font-weight: 600; }}
-  td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
-  tr:nth-child(even) td {{ background: #f8fafc; }}
-  tr.win td {{ background: #dcfce7 !important; font-weight: 600; }}
-  tr.ref td {{ background: #e0f2fe !important; }}
-
-  figure {{
-    margin: 8px 0 10px;
-    padding: 6px;
-    border: 1px solid #d5dee8;
-    border-radius: 7px;
-    background: #ffffff;
-    break-inside: avoid;
-  }}
-  figure img {{ width: 100%; height: auto; display: block; }}
-  figcaption {{ font-size: 7.9pt; color: #475569; margin-top: 5px; line-height: 1.35; }}
-
-  .math {{
-    font-family: "Cambria Math", Georgia, serif;
-    font-size: 9pt;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    padding: 6px 10px;
-    margin: 5px 0 8px;
-    break-inside: avoid;
-  }}
-  .svg-wrap {{ margin: 8px 0; text-align: center; break-inside: avoid; }}
-</style>
+{guide_css}</style>
 </head>
 <body>
-
-<!-- ==================== COVER PAGE ==================== -->
-<div class="cover">
-  <div>
-    <div class="badge">Complete Technical Walkthrough · A to Z</div>
-    <h1>jet-tagging-latency</h1>
-    <p class="subtitle">
-      How small can a particle-jet classifier get before it loses accuracy, hurts specific jet types, or becomes overconfident? A reproducible 5-seed study on 830,000 simulated LHC jets using PyTorch, ONNX Runtime, and CERN's PQuantML.
-    </p>
-    <div class="cover-kpis">
-      <div class="ckpi"><div class="v">33.4× smaller</div><div class="k">16-8-8 QAT 8b · 0.513 KiB (525 bytes)</div></div>
-      <div class="ckpi"><div class="v">−0.96 pp loss</div><div class="k">75.97% vs. 76.94% FP32 reference</div></div>
-      <div class="ckpi"><div class="v">830,000 jets</div><div class="k">OpenML 42468 · 16 features · 5 classes</div></div>
-      <div class="ckpi"><div class="v">15 models × 5 seeds</div><div class="k">Full min–max ranges · 9 unit tests passing</div></div>
-    </div>
-    <div class="cover-toc">
-      <h4>Inside This Guide</h4>
-      <div class="toc-grid">
-        <div>1. Executive Summary &amp; Repository Map</div>
-        <div>6. Evaluation Metrics &amp; Calibration Math</div>
-        <div>2. Physics &amp; LHC Level-1 Trigger Context</div>
-        <div>7. Empirical Results &amp; Charts 1–3</div>
-        <div>3. Dataset &amp; Preprocessing (<code>src/data.py</code>)</div>
-        <div>8. Single-Thread CPU Timing &amp; Caveats</div>
-        <div>4. Models &amp; Training (<code>src/models.py</code>, <code>train.py</code>)</div>
-        <div>9. Related Work &amp; Novelty Verification</div>
-        <div>5. Compression Pipeline (<code>src/compress.py</code>)</div>
-        <div>10. Reproducibility &amp; Quick Commands</div>
-      </div>
-    </div>
-  </div>
-  <div class="cover-footer">
-    Repository: <strong>github.com/alinoor4/jet-tagging-latency</strong> · License: MIT ·
-    CPU Benchmarked: {html.escape(timing['cpu_name'])} ·
-    QAT Backend: CERN <code>pquant-ml 0.1.0</code> (PyTorch)
-  </div>
-</div>
-
-<!-- ==================== SECTION 1: EXEC SUMMARY ==================== -->
-<h2>1. Executive Summary &amp; Architecture Map</h2>
-<p>
-  <strong>jet-tagging-latency</strong> investigates the trade-off between <strong>model size</strong>, <strong>per-class physics performance</strong>, and <strong>probability calibration</strong> for a five-class LHC jet classifier. Rather than stopping at aggregate accuracy — a common benchmark exercise on OpenML 42468 — this project measures <em>which jet types break first</em> (by recall and background rejection at 50% signal efficiency), <em>whether small or compressed models become overconfident</em> (15-bin ECE and signed confidence gap), and <em>how much stability varies across 5 random seeds</em>.
-</p>
-
-<div class="svg-wrap">
-  <svg viewBox="0 0 760 112" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
-    <defs>
-      <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f2942"/>
-      </marker>
-    </defs>
-    <rect x="6" y="18" width="110" height="72" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.3"/>
-    <text x="61" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f2942">src/data.py</text>
-    <text x="61" y="57" text-anchor="middle" font-size="7.8" fill="#334155">OpenML 42468</text>
-    <text x="61" y="69" text-anchor="middle" font-size="7.8" fill="#334155">Parquet + 70/15/15</text>
-    <text x="61" y="81" text-anchor="middle" font-size="7.2" fill="#64748b">Train-only scaler</text>
-
-    <line x1="116" y1="54" x2="138" y2="54" stroke="#0f2942" stroke-width="1.4" marker-end="url(#arr)"/>
-
-    <rect x="140" y="18" width="118" height="72" rx="8" fill="#e6f7f5" stroke="#0d9488" stroke-width="1.3"/>
-    <text x="199" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f2942">src/train.py</text>
-    <text x="199" y="57" text-anchor="middle" font-size="7.8" fill="#334155">LogReg · HistGBDT</text>
-    <text x="199" y="69" text-anchor="middle" font-size="7.8" fill="#334155">64-32-32 · 32-16-16</text>
-    <text x="199" y="81" text-anchor="middle" font-size="7.2" fill="#64748b">16-8-8 (5 seeds)</text>
-
-    <line x1="258" y1="54" x2="280" y2="54" stroke="#0f2942" stroke-width="1.4" marker-end="url(#arr)"/>
-
-    <rect x="282" y="18" width="140" height="72" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
-    <text x="352" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f2942">src/compress.py</text>
-    <text x="352" y="57" text-anchor="middle" font-size="7.8" fill="#334155">ONNX INT8 PTQ</text>
-    <text x="352" y="69" text-anchor="middle" font-size="7.8" fill="#334155">L1 Prune 50/75/90%</text>
-    <text x="352" y="81" text-anchor="middle" font-size="7.2" fill="#64748b">PQuantML QAT 8/6/4b</text>
-
-    <line x1="422" y1="54" x2="444" y2="54" stroke="#0f2942" stroke-width="1.4" marker-end="url(#arr)"/>
-
-    <rect x="446" y="18" width="114" height="72" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.3"/>
-    <text x="503" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f2942">src/timing.py</text>
-    <text x="503" y="57" text-anchor="middle" font-size="7.8" fill="#334155">1 CPU thread ORT</text>
-    <text x="503" y="69" text-anchor="middle" font-size="7.8" fill="#334155">10k single jets</text>
-    <text x="503" y="81" text-anchor="middle" font-size="7.2" fill="#64748b">1k batch-1024</text>
-
-    <line x1="560" y1="54" x2="582" y2="54" stroke="#0f2942" stroke-width="1.4" marker-end="url(#arr)"/>
-
-    <rect x="584" y="18" width="170" height="72" rx="8" fill="#fae8ff" stroke="#a21caf" stroke-width="1.3"/>
-    <text x="669" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f2942">src/plots.py + metrics.py</text>
-    <text x="669" y="57" text-anchor="middle" font-size="7.8" fill="#334155">results/summary.json</text>
-    <text x="669" y="69" text-anchor="middle" font-size="7.8" fill="#334155">15-bin ECE · Bg Rej @50%</text>
-    <text x="669" y="81" text-anchor="middle" font-size="7.2" fill="#64748b">Charts 1, 2 &amp; 3 (300 DPI)</text>
-
-    <text x="380" y="106" text-anchor="middle" font-size="7.8" fill="#475569">Automated end-to-end by scripts/run_all.sh · Verified by tests/test_metrics.py &amp; tests/test_data.py (9/9 passing)</text>
-  </svg>
-</div>
-
-<h3>Repository File Map</h3>
-<table>
-  <thead><tr><th style="width:27%">Path</th><th>Purpose in the Pipeline</th><th style="width:18%">Key Output</th></tr></thead>
-  <tbody>
-    <tr><td><code>src/data.py</code></td><td>Fetches OpenML 42468, caches Parquet, creates stratified 70/15/15 row indices, fits <code>StandardScaler</code> strictly on training data, performs in-place <code>float32</code> scaling.</td><td><code>data/jets.parquet</code>, <code>split_indices.npz</code></td></tr>
-    <tr><td><code>src/models.py</code></td><td>Defines <code>JetMLP</code>, fixed seeding helper, exact parameter counters, and nonzero/dense payload size accounting in KiB.</td><td>Shared module</td></tr>
-    <tr><td><code>src/metrics.py</code></td><td>Numerically stable softmax, 15-bin top-label &amp; classwise ECE, signed overconfidence gap, background rejection @ 50% signal eff., and 5-seed aggregation.</td><td>Shared module</td></tr>
-    <tr><td><code>src/train.py</code></td><td>Trains deterministic <code>LogisticRegression</code>, 5-seed <code>HistGradientBoostingClassifier</code>, and 3 MLP architectures (<code>64-32-32</code>, <code>32-16-16</code>, <code>16-8-8</code>) with <code>--resume</code> and 2-worker pooling.</td><td><code>baselines_and_mlps.json</code></td></tr>
-    <tr><td><code>src/compress.py</code></td><td>Exports ONNX FP32 + static INT8 PTQ (<code>QOperator</code>); runs 3-stage global L1 pruning (50/75/90%); runs CERN <code>pquant-ml 0.1.0</code> QAT (8/6/4-bit) with bit-level verification.</td><td><code>onnx_ptq.json</code>, <code>pruning.json</code>, <code>qat.json</code></td></tr>
-    <tr><td><code>src/timing.py</code></td><td>Single-thread ONNX Runtime latency benchmark (500 warm-up + 10k single jets; 50 warm-up + 1k batch-1024), auto-detects exact CPU marketing name.</td><td><code>timing.json</code></td></tr>
-    <tr><td><code>src/plots.py</code></td><td>Aggregates all JSONs into <code>results/summary.json</code> and renders publication-grade Charts 1–3 at 300 DPI.</td><td><code>summary.json</code>, <code>chart1–3.png</code></td></tr>
-    <tr><td><code>tests/test_metrics.py</code>, <code>test_data.py</code></td><td>8 analytical synthetic tests (softmax stability, ECE=0/1/underconf, exact rejection=20×) + 1 leakage &amp; split-balance test.</td><td>9/9 pytest passing</td></tr>
-    <tr><td><code>scripts/run_all.sh</code></td><td>One-command fresh-clone rebuild (creates Py 3.11 venv via <code>uv</code> if needed, runs tests, data, train, compress, timing, plots).</td><td>All <code>results/*</code></td></tr>
-  </tbody>
-</table>
-
-<!-- ==================== SECTION 2: PHYSICS CONTEXT ==================== -->
-<div class="page-break"></div>
-<h2>2. Physics &amp; LHC Level-1 Trigger Context</h2>
-<p>
-  At CERN's Large Hadron Collider (LHC), proton bunches collide every <strong>25 nanoseconds (40 MHz)</strong>, producing hundreds of terabytes per second of raw detector readout. Storing every collision is physically impossible, so experiments like ATLAS and CMS filter events in real time using a two-stage trigger:
-</p>
-<div class="grid-2">
-  <div class="card">
-    <h4>Level-1 Trigger (L1T) — Hardware FPGAs</h4>
-    <p>Must reach a keep/reject decision in <strong>a few microseconds</strong> (sub-100 ns for individual ML kernels) with fixed initiation interval (II = 1–2 cycles). Algorithms run directly on custom FPGA boards (e.g., Xilinx Virtex UltraScale+ VU13P) where multipliers (DSPs), lookup tables (LUTs), flip-flops (FFs), and on-chip memory are strictly bounded. Compression directly decides whether a network fits on the chip.</p>
-  </div>
-  <div class="card">
-    <h4>High-Level Trigger (HLT) — CPU/GPU Farm</h4>
-    <p>Refines the ~100 kHz L1T output down to ~1 kHz for permanent storage using software reconstruction (~1 second budget). In both L1T and HLT, <strong>per-class efficiency</strong> and <strong>calibrated scores</strong> matter: a classifier that boosts overall accuracy by trading away rare heavy-boson purity or issuing overconfident false triggers degrades downstream physics analyses.</p>
-  </div>
-</div>
-
-<h3>What Is a Particle Jet — and Why Are There 5 Classes?</h3>
-<p>
-  When a high-energy quark, gluon, W boson, Z boson, or top quark is produced in a collision, it fragments and hadronizes into a collimated spray of detectable particles called a <strong>jet</strong>. Identifying which initiating particle created the jet (<em>jet tagging</em>) uses differences in invariant mass and internal angular <em>prong</em> structure:
-</p>
-<table>
-  <thead><tr><th style="width:14%">Class</th><th style="width:18%">Substructure</th><th style="width:12%" class="num">Total Jets</th><th style="width:12%" class="num">Test Jets</th><th>Physical Signature &amp; Why Compression Affects It</th></tr></thead>
-  <tbody>
-    <tr><td><strong>Gluon (<code>g</code>)</strong></td><td>1-prong (color octet)</td><td class="num">{cc['total']['g']:,}</td><td class="num">{cc['test']['g']:,}</td><td>Broad QCD shower, higher multiplicity than quarks; overlaps heavily with <code>q</code>.</td></tr>
-    <tr><td><strong>Quark (<code>q</code>)</strong></td><td>1-prong (color triplet)</td><td class="num">{cc['total']['q']:,}</td><td class="num">{cc['test']['q']:,}</td><td>Narrower QCD shower; hardest baseline to separate (20.3× rejection @ 50% eff.).</td></tr>
-    <tr><td><strong>Top (<code>t</code>)</strong></td><td>3-prong (t → bW → bqq′)</td><td class="num">{cc['total']['t']:,}</td><td class="num">{cc['test']['t']:,}</td><td>Heavy (~173 GeV) 3-subjet topology; easy in FP32 (84.3% recall) but sharp boundaries blur under pruning/4b.</td></tr>
-    <tr><td><strong>W boson (<code>w</code>)</strong></td><td>2-prong (W → qq′)</td><td class="num">{cc['total']['w']:,}</td><td class="num">{cc['test']['w']:,}</td><td>Boosted 2-prong (~80.4 GeV); narrow mass gap with Z causes strong boundary shifts under quantization.</td></tr>
-    <tr><td><strong>Z boson (<code>z</code>)</strong></td><td>2-prong (Z → qq̄)</td><td class="num">{cc['total']['z']:,}</td><td class="num">{cc['test']['z']:,}</td><td>Boosted 2-prong (~91.2 GeV); highest baseline rejection (773.0×), loses 59.3% at 4-bit QAT.</td></tr>
-  </tbody>
-</table>
-
-<!-- ==================== SECTION 3: DATASET & PREPROCESSING ==================== -->
-<div class="page-break"></div>
-<h2>3. Dataset &amp; Anti-Leakage Preprocessing (<code>src/data.py</code>)</h2>
-<p>
-  We use OpenML dataset <strong>42468</strong> (<code>hls4ml_lhc_jets_hlf</code>), fetched via <code>fetch_openml(data_id=42468, as_frame=True, parser="auto")</code>. During download, OpenML's HTTP server dropped mid-stream on Python's default reader (producing two MD5 mismatches). Switching to resumable <code>curl.exe -L -C -</code> retrieved the complete <strong>252,046,372-byte</strong> ARFF file, which matched OpenML's expected MD5 checksum (<code>b0cade1d843feb6199c746918453c378</code>) exactly before being gzipped into the scikit-learn cache and converted to a <strong>59.45 MB Parquet</strong> file (<code>data/jets.parquet</code>) with zero NaNs.
-</p>
-
-<h3>All 16 High-Level Substructure Features (mMDT-Groomed)</h3>
-<table class="compact">
-  <thead><tr><th style="width:4%">#</th><th style="width:18%">Feature Name</th><th style="width:14%">Group</th><th class="num" style="width:10%">Train Mean</th><th class="num" style="width:10%">Train Std</th><th>Physics Role</th></tr></thead>
-  <tbody>{"".join(feat_rows)}</tbody>
-</table>
-
-<h3>Strict Split &amp; Scaling Design (Zero Data Leakage)</h3>
-<ul>
-  <li><strong>Stratified 70 / 15 / 15 split</strong> (<code>SPLIT_SEED = 42</code>): <strong>581,000</strong> train · <strong>124,500</strong> validation · <strong>124,500</strong> test jets. All 5 classes preserve exact proportions within ±0.1%.</li>
-  <li><strong>Reproducible row indices:</strong> Sorted <code>int32</code> indices are saved to <code>results/split_indices.npz</code> (1.16 MB) and committed to git so every model and future run evaluates the exact same 124,500 test jets.</li>
-  <li><strong>Train-only <code>StandardScaler</code>:</strong> Mean and standard deviation are computed <em>strictly</em> on <code>X[train_idx]</code> and saved to <code>data/scaler.npz</code>. Validation and test splits are transformed using those frozen training statistics.</li>
-  <li><strong>Memory engineering fix:</strong> Initial 4-worker multiprocessing hit a transient Windows <code>ArrayMemoryError</code> because <code>load_splits()</code> allocated multiple <code>float64</code> copies (~350 MB/worker). Converting <code>load_splits()</code> to <strong>in-place <code>float32</code> subtraction and division</strong> cut peak array RAM by ~4× and is verified by <code>tests/test_data.py</code>.</li>
-</ul>
-
-<!-- ==================== SECTION 4: MODELS & TRAINING ==================== -->
-<div class="page-break"></div>
-<h2>4. Models, Parameter Math &amp; Training Pipeline</h2>
-<p>
-  <code>src/models.py</code> defines <code>JetMLP</code> as a plain feed-forward ReLU network outputting raw unnormalized logits (no <code>Softmax</code> layer inside <code>forward</code>, because PyTorch's <code>CrossEntropyLoss</code> applies numerically stable <code>log_softmax</code> internally).
-</p>
-
-<div class="svg-wrap">
-  <svg viewBox="0 0 740 138" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
-    <defs>
-      <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-        <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
-      </marker>
-    </defs>
-    <!-- Input -->
-    <rect x="18" y="34" width="88" height="68" rx="8" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.3"/>
-    <text x="62" y="61" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f2942">Input (16)</text>
-    <text x="62" y="77" text-anchor="middle" font-size="7.6" fill="#334155">16 HLF features</text>
-    <text x="62" y="90" text-anchor="middle" font-size="7.2" fill="#1d4ed8">QAT: 16b signed</text>
-
-    <line x1="106" y1="68" x2="152" y2="68" stroke="#475569" stroke-width="1.3" marker-end="url(#a2)"/>
-    <text x="129" y="59" text-anchor="middle" font-size="6.8" fill="#475569">16×64+64</text>
-    <text x="129" y="79" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f2942">= 1,088</text>
-
-    <!-- H1 -->
-    <rect x="155" y="16" width="96" height="104" rx="8" fill="#e6f7f5" stroke="#0d9488" stroke-width="1.3"/>
-    <text x="203" y="58" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f2942">Hidden 1 (64)</text>
-    <text x="203" y="73" text-anchor="middle" font-size="7.8" fill="#334155">Linear + ReLU</text>
-    <text x="203" y="87" text-anchor="middle" font-size="7.2" fill="#0f766e">net.0 / net.1</text>
-
-    <line x1="251" y1="68" x2="297" y2="68" stroke="#475569" stroke-width="1.3" marker-end="url(#a2)"/>
-    <text x="274" y="59" text-anchor="middle" font-size="6.8" fill="#475569">64×32+32</text>
-    <text x="274" y="79" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f2942">= 2,080</text>
-
-    <!-- H2 -->
-    <rect x="300" y="26" width="96" height="84" rx="8" fill="#e6f7f5" stroke="#0d9488" stroke-width="1.3"/>
-    <text x="348" y="60" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f2942">Hidden 2 (32)</text>
-    <text x="348" y="75" text-anchor="middle" font-size="7.8" fill="#334155">Linear + ReLU</text>
-    <text x="348" y="89" text-anchor="middle" font-size="7.2" fill="#0f766e">net.2 / net.3</text>
-
-    <line x1="396" y1="68" x2="442" y2="68" stroke="#475569" stroke-width="1.3" marker-end="url(#a2)"/>
-    <text x="419" y="59" text-anchor="middle" font-size="6.8" fill="#475569">32×32+32</text>
-    <text x="419" y="79" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f2942">= 1,056</text>
-
-    <!-- H3 -->
-    <rect x="445" y="26" width="96" height="84" rx="8" fill="#e6f7f5" stroke="#0d9488" stroke-width="1.3"/>
-    <text x="493" y="60" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f2942">Hidden 3 (32)</text>
-    <text x="493" y="75" text-anchor="middle" font-size="7.8" fill="#334155">Linear + ReLU</text>
-    <text x="493" y="89" text-anchor="middle" font-size="7.2" fill="#0f766e">net.4 / net.5</text>
-
-    <line x1="541" y1="68" x2="587" y2="68" stroke="#475569" stroke-width="1.3" marker-end="url(#a2)"/>
-    <text x="564" y="59" text-anchor="middle" font-size="6.8" fill="#475569">32×5+5</text>
-    <text x="564" y="79" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f2942">= 165</text>
-
-    <!-- Output -->
-    <rect x="590" y="34" width="128" height="68" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
-    <text x="654" y="60" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f2942">Logits (5)</text>
-    <text x="654" y="75" text-anchor="middle" font-size="7.8" fill="#334155">g, q, t, w, z (net.6)</text>
-    <text x="654" y="88" text-anchor="middle" font-size="7.2" fill="#b45309">Float before softmax</text>
-
-    <text x="370" y="131" text-anchor="middle" font-size="8.0" fill="#334155">Total = 4,256 weights + 133 biases = 4,389 parameters (17.145 KiB FP32 · 4.286 KiB at 8-bit · 2.143 KiB at 4-bit)</text>
-  </svg>
-</div>
-
-<h3>Model Families &amp; Exact Parameter Accounting</h3>
-<table>
-  <thead><tr><th>Model / Baseline</th><th>Layer Sizes / Config</th><th class="num">Weights</th><th class="num">Biases</th><th class="num">Total Params</th><th class="num">FP32 Payload</th></tr></thead>
-  <tbody>
-    <tr><td><code>logreg</code></td><td>L-BFGS, <code>C=1.0</code>, <code>max_iter=1000</code></td><td class="num">80</td><td class="num">5</td><td class="num">85</td><td class="num">0.332 KiB</td></tr>
-    <tr><td><code>hist_gbdt</code></td><td>200 iters, lr=0.1, 31 leaves (5 seeds)</td><td class="num">—</td><td class="num">—</td><td class="num">54,168 nodes</td><td class="num">3,162.70 KiB (disk)</td></tr>
-    <tr class="ref"><td><code>mlp_64_32_32</code></td><td>16 → 64 → 32 → 32 → 5 (published ref)</td><td class="num">4,256</td><td class="num">133</td><td class="num">4,389</td><td class="num">17.145 KiB</td></tr>
-    <tr><td><code>mlp_32_16_16</code></td><td>16 → 32 → 16 → 16 → 5 (3.1× smaller)</td><td class="num">1,360</td><td class="num">69</td><td class="num">1,429</td><td class="num">5.582 KiB</td></tr>
-    <tr><td><code>mlp_16_8_8</code></td><td>16 → 16 → 8 → 8 → 5 (8.4× smaller)</td><td class="num">488</td><td class="num">37</td><td class="num">525</td><td class="num">2.051 KiB</td></tr>
-  </tbody>
-</table>
-
-<h3>Why Fast Training Worked Without a GPU</h3>
-<ul>
-  <li><strong>Direct tensor slicing vs. <code>DataLoader</code>:</strong> Instead of iterating 581,000 samples through Python's row-by-row <code>DataLoader(TensorDataset)</code>, each epoch generates <code>perm = torch.randperm(n_train)</code> and slices contiguous mini-batches directly from RAM (<code>batch_size=1024</code> for FP32 MLPs, <code>2048</code> for PQuantML QAT).</li>
-  <li><strong>CPU threading micro-benchmark:</strong> Timing 1 epoch of <code>mlp_64_32_32</code> across 1/2/4/6 threads gave: <strong>1t = 1.483 s</strong>, <strong>2t = 1.234 s (fastest)</strong>, 4t = 1.760 s, 6t = 1.381 s. Above 2 threads, OpenMP barrier overhead exceeds the cost of tiny matrix multiplies. Multi-process sweeps therefore run 2 workers × 1 thread each.</li>
-  <li><strong>Optimization &amp; checkpointing:</strong> Adam (<code>lr=3e-3</code>) + <code>CosineAnnealingLR(eta_min=1e-5)</code> for 40 epochs. Every epoch evaluates validation loss; the best-<code>val_loss</code> <code>state_dict</code> is restored before touching <code>X_test</code>.</li>
-  <li><strong>Sanity gate:</strong> Seed 42 of <code>mlp_64_32_32</code> runs first and asserts test accuracy ≥ 73.5%. Measured: <strong>76.94%</strong> (matching PQuantML's published <strong>76.9%</strong> on OpenML 42468).</li>
-</ul>
-
-<!-- ==================== SECTION 5: COMPRESSION ==================== -->
-<div class="page-break"></div>
-<h2>5. Compression Engineering (<code>src/compress.py</code>)</h2>
-<p>Three distinct compression paradigms are tested across all 5 seeds (42–46) so every comparison captures seed variance:</p>
-
-<div class="grid-2">
-  <div class="card">
-    <h4>A. ONNX Static INT8 Post-Training Quantization</h4>
-    <p>Trained FP32 MLPs are exported with <code>opset_version=17, dynamo=False</code> (legacy TorchScript exporter for broad ORT compatibility), checked with <code>onnx.checker</code>, and parity-tested against PyTorch (<code>max_diff &lt; 1e-4</code>; observed ~2×10⁻⁶). After <code>quant_pre_process</code>, <code>quantize_static</code> calibrates activation ranges using <strong>2,048 stratified training jets</strong> (never test data).</p>
-    <p>Seed-42 format probe: <code>QDQ = 76.48%</code> vs. <code>QOperator = 76.48%</code>. Selected <strong><code>QOperator</code></strong> (<code>QUInt8</code> activations, <code>QInt8</code> weights, fused CPU kernels). Disk size drops <strong>18.23 KiB → 7.86 KiB</strong>; payload (8b weights + 32b bias) is <strong>4.676 KiB</strong>.</p>
-  </div>
-  <div class="card">
-    <h4>B. 3-Stage Gradual Global L1 Pruning</h4>
-    <p>Starting from each matched FP32 seed checkpoint, <code>prune.global_unstructured</code> removes the smallest-magnitude weights across all four <code>Linear</code> layers jointly along the schedule <code>[0.5s, 0.8s, s]</code> for target sparsities <code>s ∈ {{50%, 75%, 90%}}</code>. Fine-tuning keeps pruning masks active (<code>4 + 4 + 10</code> epochs, Adam <code>lr=1e-3</code> + cosine decay); <code>prune.remove</code> bakes zeros permanently at the end.</p>
-    <p>Verified actual sparsities: <strong>50.00%</strong> (8.832 KiB), <strong>75.00%</strong> (4.676 KiB), and <strong>89.99%</strong> (2.184 KiB), counting nonzero FP32 weights + all FP32 biases.</p>
-  </div>
-</div>
-
-<h3>C. Fixed-Point Quantization-Aware Training via CERN's PQuantML (<code>pquant-ml 0.1.0</code>)</h3>
-<p>
-  PQuantML installed cleanly on Python 3.11 + PyTorch 2.16 CPU with <code>KERAS_BACKEND=torch</code>. Each linear layer is replaced with <code>PQDense</code> and each ReLU with <code>PQActivation</code>, using signed fixed-point format <code>(k, i, f)</code> where total bit-width <code>b = k + i + f</code> (<code>k=1</code> signed weights/biases; <code>k=0</code> unsigned ReLU outputs), saturation overflow <code>SAT</code>, round-to-nearest <code>RND</code>, and <strong>per-channel dynamic (i, f)</strong> tracking during training. All models are warm-started from their matched per-seed FP32 checkpoints (20 epochs, <code>bs=2048</code>, <code>lr=1e-3</code>).
-</p>
-
-<div class="box box-amber">
-  <strong>Two Upstream <code>pquant-ml 0.1.0</code> Defaults Caught by Reading Source Code:</strong>
-  <ol style="margin:3px 0 0;">
-    <li><code>PQDense</code> defaults to <em>unsigned</em> input quantization (<code>default_data_keep_negatives=0.0</code>). Applying that to layer <code>net.0</code> would silently clip all negative standardized features to zero! Fixed by configuring <code>net.0.input</code> as signed <strong>16-bit</strong> (<code>k=1, i=4, f=11</code>, matching <code>arXiv:2603.26595</code> §6.1).</li>
-    <li><code>PQActivation</code> adds <strong>+1 extra fractional bit</strong> to ReLU by default (making "8-bit" into 9-bit). Fixed by specifying explicit <code>layer_specific</code> output <code>(k=0, i, f)</code> tuples summing strictly to <code>b</code> for every hidden ReLU (<code>net.1</code>, <code>net.3</code>, <code>net.5</code>), with <code>net.6</code> output logits kept in float precision before softmax.</li>
-  </ol>
-</div>
-
-<h3>Programmatic Bit-Level Verification (<code>quantization_check_seed0</code>)</h3>
-<table class="compact">
-  <thead><tr><th>Model Key</th><th class="num">Target Bits</th><th class="num">Max Unique Weights/Ch (net.0/2/4/6)</th><th class="num">Unique ReLU Levels (net.1/3/5)</th><th class="num">Learned (i, f) on ReLUs</th><th class="num">Eff. Payload</th></tr></thead>
-  <tbody>{"".join(pq_rows)}</tbody>
-</table>
-<p style="font-size:8pt;color:#475569;">Every layer strictly satisfies <code>≤ 2^b</code> discrete levels in <code>eval()</code> mode after <code>apply_final_compression()</code>. Notice 4-bit ReLUs learn pure unsigned integers <code>(i=4, f=0)</code> using 15–16 of all 16 possible states.</p>
-
-<!-- ==================== SECTION 6: METRICS & TESTS ==================== -->
-<div class="page-break"></div>
-<h2>6. Evaluation Metrics, Calibration Math &amp; Unit Tests (<code>src/metrics.py</code>)</h2>
-<p>Every model across all 5 seeds is evaluated identically on the 124,500 held-out test jets using one shared, unit-tested module:</p>
-
-<div class="grid-2">
-  <div class="card">
-    <h4>Numerically Stable Softmax &amp; Proper Scoring</h4>
-    <div class="math">pᵢ = exp(zᵢ − max z) / Σⱼ exp(zⱼ − max z)</div>
-    <p>Prevents overflow for extreme logits. We also log <strong>NLL</strong> (clipped at <code>1e-12</code>), multi-class <strong>Brier score</strong>, <strong>macro-F1</strong>, and full 5×5 confusion matrix.</p>
-  </div>
-  <div class="card">
-    <h4>Background Rejection @ 50% Signal Efficiency</h4>
-    <div class="math">R₅₀(c) = 1 / FPR<sub>c</sub>(TPR<sub>c</sub> = 0.50)</div>
-    <p>Standard collider-physics trigger metric. For each class <code>c</code> one-vs-rest, we interpolate the ROC curve at <code>TPR = 0.50</code>. Cutting <code>R₅₀</code> in half doubles the fake trigger rate at identical signal acceptance.</p>
-  </div>
-</div>
-
-<div class="card" style="margin-bottom:10px;">
-  <h4>15-Bin Expected Calibration Error (ECE) &amp; Signed Overconfidence</h4>
-  <div class="math">
-    ECE = Σ<sub>m=1..15</sub> (|Bₘ| / N) · |acc(Bₘ) − conf(Bₘ)| &nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;
-    Signed Gap = mean(max<sub>c</sub> p<sub>c</sub>) − Accuracy &nbsp;(&gt;0 overconfident, &lt;0 underconfident)
-  </div>
-  <p>Equal-width bins span <code>[0, 1]</code> with bin 0 closed on both ends <code>[0, 1/15]</code> and bins 1–14 half-open <code>(m/15, (m+1)/15]</code>, guaranteeing every jet falls into exactly one bin. We report:</p>
-  <ul>
-    <li><strong>Overall top-label ECE &amp; signed gap</strong> on winning class probability <code>max p</code> vs. correctness <code>1[ŷ = y]</code>.</li>
-    <li><strong>One-vs-rest classwise 15-bin ECE</strong> comparing marginal probability <code>P(y=c|x)</code> against <code>1[y=c]</code> over all 124,500 jets.</li>
-    <li><strong>True-class signed gap</strong> (<code>mean(max p | y=c) − recall<sub>c</sub></code>) diagnosing asymmetric overconfidence on confusing boson peaks.</li>
-  </ul>
-</div>
-
-<h3>Automated Test Suite (<code>pytest -v</code> — 9/9 Passing)</h3>
-<table>
-  <thead><tr><th style="width:33%">Test Function</th><th>Analytical / Invariant Guarantee Checked</th></tr></thead>
-  <tbody>
-    <tr><td><code>test_softmax_numerical_stability</code></td><td>No NaN/Inf at logits ±10,000; rows sum to 1.0; exact relative shifts preserved.</td></tr>
-    <tr><td><code>test_ece_perfectly_calibrated</code></td><td>6/10 correct at 0.60 confidence → ECE = 0.0, signed gap = 0.0, all 10 samples binned.</td></tr>
-    <tr><td><code>test_ece_maximally_overconfident_wrong</code></td><td>Confidence 1.0 on wrong class → ECE = 1.0, signed gap = +1.0.</td></tr>
-    <tr><td><code>test_ece_underconfident</code></td><td>100% accurate at 0.50 confidence → ECE = 0.50, signed gap = −0.50.</td></tr>
-    <tr><td><code>test_ece_boundary_zero_and_one_counted</code></td><td>Exact 0.0 and 1.0 probabilities are counted cleanly with zero dropped samples.</td></tr>
-    <tr><td><code>test_background_rejection_analytical_and_random</code></td><td>Step test with FPR=0.05 gives exact R₅₀ = 20.0×; random scores give R₅₀ ≈ 2.0× and AUC ≈ 0.50.</td></tr>
-    <tr><td><code>test_evaluate_predictions_and_validation</code></td><td>Exact NLL, Brier, macro-F1, rejection of probabilities not summing to 1.0.</td></tr>
-    <tr><td><code>test_aggregate_seed_results</code></td><td>Exact mean, min, max, median, and sample std (handling non-finite values without warning).</td></tr>
-    <tr><td><code>test_splits_disjoint_stratified_and_scaled_on_train_only</code></td><td>581k/124.5k/124.5k disjointness, train mean≈0/std≈1, class balance within ±0.1%.</td></tr>
-  </tbody>
-</table>
-
-<!-- ==================== SECTION 7: RESULTS ==================== -->
-<div class="page-break"></div>
-<h2>7. Empirical Results &amp; Visual Analysis</h2>
-<h3>Complete 15-Model Comparison Table (5 Seeds: 42–46)</h3>
-<table class="compact">
-  <thead>
-    <tr>
-      <th>Model</th><th>Family</th><th class="num">Params / Nodes</th><th class="num">Eff. KiB</th><th class="num">vs. Ref</th>
-      <th class="num">Accuracy % [min–max]</th><th class="num">Δ Ref pp</th><th class="num">ECE % [min–max]</th><th class="num">Gap pp</th>
-    </tr>
-  </thead>
-  <tbody>{"".join(main_rows)}</tbody>
-</table>
-<p style="font-size:7.6pt;color:#475569;">★ Smallest model within 1.0 pp of best by 5-seed mean (<code>16-8-8 QAT 8b</code>, −0.96 pp). For strict worst-seed compliance (every seed ≥ 75.94%), the winner is <code>32-16-16 QAT 8b</code> (1.396 KiB, 12.3× smaller, 76.56% [76.53–76.62%]). LogReg is deterministic (1 seed); HistGBDT size is uncompressed joblib disk size.</p>
-
-<figure>
-  <img src="{c1}" alt="Chart 1: Accuracy vs Model Size" />
-  <figcaption><strong>Chart 1.</strong> Accuracy vs. effective model payload size (log scale) with 5-seed min–max ranges. Panel A zooms into all neural networks; Panel B shows the full span including <code>LogReg</code> and <code>HistGBDT</code>. Notice <code>16-8-8 FP32</code> (2.05 KiB, 76.06%) dominates both <code>Pruned 90%</code> (2.18 KiB, 75.08%) and <code>64-32-32 QAT 4b</code> (2.14 KiB, 74.63%): structured width reduction outperforms unstructured sparsity and 4-bit quantization at the same byte budget.</figcaption>
-</figure>
-
-<!-- Per-Jet Page -->
-<div class="page-break"></div>
-<h3>Per-Jet-Type Compression Impact (Across All 12 Compressed Neural Networks)</h3>
-<table class="compact">
-  <thead>
-    <tr><th>Jet Type</th><th class="num">Ref Recall</th><th class="num">Mean Δ Recall</th><th class="num">Worst Δ Recall</th><th class="num">Ref R₅₀</th><th class="num">Mean Δ R₅₀</th><th class="num">Worst Δ R₅₀</th></tr>
-  </thead>
-  <tbody>{"".join(imp_rows)}</tbody>
-</table>
-
-<figure>
-  <img src="{c2}" alt="Chart 2: Loss by Jet Type and Background Rejection" />
-  <figcaption><strong>Chart 2.</strong> Which jet types suffer first? Panel A reveals two distinct failure patterns: extreme pruning (90%) damages broad QCD jets (<code>g</code> −3.35 pp, <code>q</code> −2.26 pp), while 4-bit QAT damages sharp multi-prong resonances (<code>w</code> −3.11 pp, <code>t</code> −2.52 pp, <code>z</code> −2.11 pp). Meanwhile, <code>ONNX INT8 PTQ</code> hides a huge boundary shift (+1.77 pp into <code>g</code> vs. −2.19 pp on <code>q</code>) behind a mild −0.46 pp overall drop. Panel B shows Z-boson rejection collapsing from 773× to 315× under 4-bit QAT.</figcaption>
-</figure>
-
-<h3>Background Rejection at 50% Signal Efficiency — Selected Models (5-Seed Mean)</h3>
-<table class="compact">
-  <thead><tr><th>Model</th><th class="num">Gluon (g)</th><th class="num">Quark (q)</th><th class="num">Top (t)</th><th class="num">W boson (w)</th><th class="num">Z boson (z)</th></tr></thead>
-  <tbody>{"".join(rej_rows)}</tbody>
-</table>
-
-<!-- Calibration Page -->
-<div class="page-break"></div>
-<h3>Calibration &amp; Overconfidence Analysis (15 Equal-Width Bins)</h3>
-<figure>
-  <img src="{c3}" alt="Chart 3: Calibration and Overconfidence" />
-  <figcaption><strong>Chart 3.</strong> Do small or compressed models become overconfident? Moderate shrinking (down to <code>16-8-8 QAT 8b</code> at 0.51 KiB) keeps 15-bin ECE at 0.31–0.54%. Instability erupts specifically at extreme compression: <code>64-32-32 QAT 4b</code> triples ECE to 1.03% (seed range 0.45–1.50%) with signed gap swinging −1.15 to +1.50 pp, while <code>Pruned 90%</code> hits 0.83% ECE (−0.26 pp mean). In Panel C, <code>ONNX INT8 PTQ</code> uniquely spikes gluon classwise ECE 4.8× (0.23% → 1.11%).</figcaption>
-</figure>
-
-<table class="compact">
-  <thead>
-    <tr>
-      <th rowspan="2">Model</th><th rowspan="2" class="num">Overall<br/>ECE %</th><th rowspan="2" class="num">Signed<br/>Gap pp</th>
-      <th colspan="5" style="text-align:center">Classwise 15-bin ECE (%)</th>
-      <th colspan="5" style="text-align:center">True-Class Signed Gap (pp)</th>
-    </tr>
-    <tr>
-      <th class="num">g</th><th class="num">q</th><th class="num">t</th><th class="num">w</th><th class="num">z</th>
-      <th class="num">g</th><th class="num">q</th><th class="num">t</th><th class="num">w</th><th class="num">z</th>
-    </tr>
-  </thead>
-  <tbody>{"".join(cw_rows)}</tbody>
-</table>
-<p style="font-size:7.8pt;color:#475569;">
-  <strong>Reading the true-class signed gap:</strong> Positive values on <code>w</code> (+3.4 to +5.2 pp) and <code>z</code> (+9.7 to +10.8 pp) mean that when a true W or Z jet is misclassified, the model still assigns a high maximum probability (typically to the neighboring boson peak). Negative values on <code>q</code> (−8.2 to −11.4 pp) reflect genuine QCD ambiguity where predicted confidence sits below average recall.
-</p>
-
-<!-- ==================== SECTION 8: TIMING ==================== -->
-<div class="page-break"></div>
-<h2>8. Single-Thread CPU Timing &amp; Hardware Caveats (<code>src/timing.py</code>)</h2>
-<p>
-  Benchmarked on an idle <strong>{html.escape(timing['cpu_name'])}</strong> using ONNX Runtime <strong>{timing['onnxruntime_version']}</strong> forced to a single thread (<code>OMP_NUM_THREADS=1</code>, <code>intra_op_num_threads=1</code>, <code>inter_op_num_threads=1</code>, <code>ORT_SEQUENTIAL</code>, <code>ORT_ENABLE_ALL</code>). Inputs are pre-allocated contiguous <code>float32</code> arrays so indexing overhead is excluded. Protocol: <strong>500 warm-up + 10,000 timed single-jet calls</strong>, then <strong>50 warm-up + 1,000 timed batch-1024 calls</strong>.
-</p>
-<table>
-  <thead>
-    <tr><th>ONNX Model (seed 42)</th><th class="num">Disk (KiB)</th><th class="num">Single p50 (µs)</th><th class="num">Single p95 (µs)</th><th class="num">Batch-1024 p50 (ms)</th><th class="num">Batch-1024 p95 (ms)</th><th class="num">Amort. (µs/jet)</th><th class="num">Throughput (jets/s)</th></tr>
-  </thead>
-  <tbody>{"".join(t_rows)}</tbody>
-</table>
-<div class="box box-amber">
-  <strong>Why is INT8 27% <em>slower</em> on single jets but 34% <em>faster</em> on batches?</strong>
-  At batch = 1, a 4,389-parameter MLP takes only a few hundred nanoseconds of raw arithmetic, so the ~21 µs measurement is dominated by Python-to-C++ runtime dispatch and quantize/dequantize node overhead. At batch = 1,024, arithmetic dominates and fused integer kernels deliver a <strong>1.34× speedup</strong> (0.2462 ms vs. 0.3309 ms, 4.16M jets/s). CPU timing is strictly a stand-in — production LHC Level-1 trigger models deploy on <strong>FPGAs</strong> (via <code>hls4ml</code>/<code>da4ml</code>) at ~36–105 ns latency, where bit-width directly cuts DSPs, LUTs, and flip-flops.
-</div>
-
-<!-- ==================== SECTION 9: RELATED WORK ==================== -->
-<h2>9. Related Work &amp; Novelty Verification</h2>
-
-<h3>Citations &amp; Scope Comparison</h3>
-<ul>
-  <li><strong>OpenML 42468 (<code>hls4ml_lhc_jets_hlf</code>):</strong> 830,000 simulated jets, 16 high-level features, 5 classes — <code>https://api.openml.org/d/42468</code></li>
-  <li><strong>Di Guglielmo et al. (2020):</strong> <em>Compressing deep neural networks on FPGAs to binary and ternary precision with HLS4ML</em>, <code>arXiv:2003.06308</code> (reference <code>16-64-32-32-5</code> architecture; ~75% on CERNBox version, 76.9% on OpenML 42468).</li>
-  <li><strong>Niemi et al. (2026) — CERN PQuantML:</strong> <em>PQuantML: A Tool for End-to-End Hardware-Aware Model Compression</em>, <code>arXiv:2603.26595</code> &amp; <code>github.com/cern-nextgen/PQuantML</code>.</li>
-  <li><strong>HSF Training:</strong> <em>Deep Learning Intro for HEP — 20-main-project</em> (standard baseline exercise on the same data).</li>
-</ul>
-<div class="box box-navy">
-  <strong>Novelty Verification vs. PQuantML (<code>arXiv:2603.26595</code>):</strong> Direct inspection of the paper HTML (§6.1–6.2, Table 2) confirms it benchmarks the exact same OpenML 42468 dataset and <code>16-64-32-32-5</code> MLP (reporting 76.9% unpruned, 75.9–76.3% pruned + 8-bit, and Xilinx VU13P DSP/LUT/FF/latency). It contains <strong>zero</strong> occurrences of <code>calibration</code>, <code>ECE</code>, <code>overconfidence</code>, <code>per-class</code>, <code>background rejection</code>, <code>gluon</code>, or <code>quark</code> analysis — confirming our study's complementary contribution.
-</div>
-
-<h2>10. Reproducibility Commands</h2>
-<pre>git clone https://github.com/alinoor4/jet-tagging-latency.git
-cd jet-tagging-latency
-./scripts/run_all.sh        # creates Py 3.11 .venv via uv, runs tests, data, train, compress, timing, plots
-
-# Or run individual stages:
-.venv/Scripts/python.exe -m pytest -v
-.venv/Scripts/python.exe -m src.data
-.venv/Scripts/python.exe -m src.train --resume --workers 2
-.venv/Scripts/python.exe -m src.compress --stage all --resume --workers 2
-.venv/Scripts/python.exe -m src.timing
-.venv/Scripts/python.exe -m src.plots</pre>
-
-<p style="font-size:8pt;color:#64748b;margin-top:10px;text-align:center;">
-  Built dynamically from <code>results/*.json</code> and <code>results/chart*.png</code> · MIT License · github.com/alinoor4/jet-tagging-latency
-</p>
-</body>
+<header class="first">
+<p class="brand"><b>jet-tagging-latency</b> <a href="{SITE_URL}">{SITE_URL.removeprefix("https://").rstrip("/")}</a></p>
+<h1>How small can a <span class="keep">particle-jet</span> classifier get?</h1>
+<div class="row"><p class="side">{len(models)} models<br>{win["n_seeds"]} random seeds<br>{ds["n_rows"]:,} simulated LHC jets</p>
+<p class="lead">{lead}</p></div>
+<figure class="row"><figcaption>{bytes_note}</figcaption>
+<svg class="bytes" viewBox="0 0 154 114" role="img" aria-label="{ref_bytes:,} grey squares with {win_bytes} orange ones in the corner"><path class="all" d="M0 0H154V114H0z"/><path class="few" d="M0 0H25V21H0z"/><path class="gaps" d="{gaps}"/></svg></figure>
+<nav aria-label="Contents"><ol class="contents">
+{contents}</ol></nav>
+</header>
+{sections}</body>
 </html>
 """
+
+    # The chart on its own, for the README
+    dots = "".join(
+        f'<g class="{group}"><circle class="dot" cx="{x}" cy="22" r="6.5"/><text x="{x + 13}" y="26">{GROUP_LABEL[group]}</text></g>'
+        for group, x in (("fp", 27), ("qt", 146), ("pr", 246))
+    )
+    chart_file = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 540" role="img" aria-label="Accuracy against effective size for {len(nets)} neural networks">
+<style>{guide_css}</style>
+<rect width="860" height="540" fill="#fff"/>{dots}
+<svg x="56" y="76" width="784" height="404" overflow="visible">{chart}</svg>
+</svg>
+"""
+
+    def glued(text: str) -> str:
+        """A number never wraps away from its unit."""
+        return re.sub(r"(?<=\d) (?=(?:KiB|pp|µs|ns|bits|GeV)\b)", "\u00a0", text)
+
+    return glued(page), glued(guide), chart_file
 
 
 def main() -> None:
@@ -1450,15 +926,10 @@ def main() -> None:
     # Disable Jekyll on GitHub Pages
     (DOCS / ".nojekyll").write_text("", encoding="utf-8")
 
-    pages_html = build_pages_html(summary, timing, ds)
-    index_path = DOCS / "index.html"
-    index_path.write_text(pages_html, encoding="utf-8")
-
-    guide_html = build_pdf_html(summary, timing, ds, onnx_ptq, qat, pruning)
-    SCRATCH_GUIDE.write_text(guide_html, encoding="utf-8")
-
-    print(f"[build_docs] Wrote {index_path} ({index_path.stat().st_size:,} bytes)")
-    print(f"[build_docs] Wrote {SCRATCH_GUIDE} ({SCRATCH_GUIDE.stat().st_size:,} bytes)")
+    page, guide, chart = build_html(summary, timing, ds, onnx_ptq, qat, pruning)
+    for path, text in ((DOCS / "index.html", page), (SCRATCH_GUIDE, guide), (ASSETS / "accuracy-vs-size.svg", chart)):
+        path.write_text(text, encoding="utf-8")
+        print(f"[build_docs] Wrote {path} ({path.stat().st_size:,} bytes)")
     print(f"[build_docs] Copied 3 charts to {ASSETS} and wrote docs/.nojekyll")
 
 
